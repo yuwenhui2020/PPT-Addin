@@ -83,6 +83,8 @@ namespace PPTAddinPortable
             // 注意：不要调用 SetProcessDPIAware()。PowerPoint/WPS 使用每监视器 DPI 感知 v2，
             // 强制系统级 DPI 感知会让跨屏覆盖层坐标被二次缩放（与 VSTO 版同一坑）。
             InitForegroundHook();
+            WebControl.InitializeUiHost(this);
+            WebControl.InitializeOverlayCommandHandler(BroadcastControlToOverlays);
             _monitorTimer = new System.Windows.Forms.Timer { Interval = 200 };
             _monitorTimer.Tick += MonitorTimer_Tick;
             _monitorTimer.Start();
@@ -98,6 +100,7 @@ namespace PPTAddinPortable
             _trayMenu.Items.Add(_statusItem);
             _trayMenu.Items.Add(new ToolStripSeparator());
             AddEditMenuItems(_trayMenu);
+            AddExtrasMenuItems(_trayMenu);
             _languageItem = new ToolStripMenuItem(
                 AppL10n.T("语言：中文（点击查看当前）", "Language: English (click to inspect)"));
             _languageItem.Click += (s, e) => ToggleLanguage();

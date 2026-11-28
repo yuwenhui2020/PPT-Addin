@@ -86,10 +86,18 @@
     <Compile Include="WebBrowserForm.Designer.cs" />
     <Compile Include="PortableHost.cs" />
     <Compile Include="VstoSignal.cs" />
+    <Compile Include="WebControl.cs" />
+    <Compile Include="MainForm.Extras.cs" />
+    <Compile Include="PortableAutoStart.cs" />
     <Compile Include="MainForm.cs" />
     <Compile Include="MainForm.Edit.cs" />
     <Compile Include="WebViewCodeEditorForm.cs" />
     <Compile Include="PortableControlForm.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\WebConsole\index.html">
+      <LogicalName>PPTAddinPortable.WebConsole.index.html</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

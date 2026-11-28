@@ -12,6 +12,10 @@ namespace PPTAddinPortable
         [STAThread]
         private static void Main(string[] args)
         {
+            // 哨兵文件“删除我恢复自启动”存在时，由注册表 /autostart 拉起的进程直接退出，
+            // 从而在不改动注册表的前提下实现开机不自启动（对抗 C 盘自动还原）。
+            if (PortableAutoStart.ShouldSuppressLaunch(args)) return;
+
             bool createdNew;
             _singleInstance = new Mutex(true, @"Local\PPTAddinPortableSingleInstance", out createdNew);
             if (!createdNew)

@@ -8,7 +8,7 @@ namespace PPTAddinPortable
     /// 便携版控制面板：托盘双击打开。提供与 VSTO 任务窗格同等的编辑入口，
     /// 后续步骤会在此面板追加 Web 控制台开关与开机自启动开关。
     /// </summary>
-    internal class PortableControlForm : Form
+    internal partial class PortableControlForm : Form
     {
         private readonly MainForm _host;
         private readonly Label _status = new Label();
@@ -35,10 +35,11 @@ namespace PPTAddinPortable
                 () => _host.PromptAddUrlPlaceholder());
             AddButton(AppL10n.T("关闭（继续在托盘运行）", "Close (keep running in tray)"), 332,
                 Close);
+            AddExtrasButtons();
 
             var hint = new Label
             {
-                Left = 18, Top = 210, Width = 470, Height = 110,
+                Left = 18, Top = 252, Width = 470, Height = 96,
                 Text = AppL10n.T(
                     "说明：便携版不需要 VSTO 注册，直接读取当前放映页的 WebViewContainer_ 占位符。\n" +
                     "占位符标签格式与 VSTO 插件完全一致，同一份 PPT 可在两种模式下通用。\n" +
