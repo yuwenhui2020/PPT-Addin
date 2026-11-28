@@ -19,7 +19,7 @@ if /I not "%CONFIG%"=="Debug" if /I not "%CONFIG%"=="Release" (
 
 if not exist "%ROOT%\tmp" mkdir "%ROOT%\tmp" 2>nul
 
-echo [1/5] Locating MSBuild ...
+echo [1/6] Locating MSBuild ...
 set "MSBUILD="
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if exist "%VSWHERE%" (
@@ -43,7 +43,7 @@ if not defined MSBUILD (
 )
 echo       %MSBUILD%
 
-echo [2/5] Checking NuGet packages ...
+echo [2/6] Checking NuGet packages ...
 if not exist "%ROOT%\packages\Microsoft.Web.WebView2.1.0.3351.48\build\Microsoft.Web.WebView2.targets" (
   echo       Restoring missing packages ...
   set "NUGET="
@@ -64,7 +64,7 @@ if not exist "%ROOT%\packages\Microsoft.Web.WebView2.1.0.3351.48\build\Microsoft
   )
 )
 
-echo [3/5] Building %CONFIG% configuration ...
+echo [3/6] Building %CONFIG% configuration ...
 set "SLN="
 for /f "delims=" %%S in ('dir /b /a-d "%ROOT%\*.sln" 2^>nul') do (
   if not defined SLN set "SLN=%ROOT%\%%S"
@@ -80,7 +80,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [4/5] Building SetupManager (installer / uninstaller / updater) ...
+echo [4/6] Building SetupManager (installer / uninstaller / updater) ...
 if exist "%ROOT%\SetupManager\SetupManager.csproj" (
   "%MSBUILD%" "%ROOT%\SetupManager\SetupManager.csproj" /t:Build /p:Configuration=%CONFIG% /v:minimal /nologo
   if errorlevel 1 (
@@ -91,7 +91,18 @@ if exist "%ROOT%\SetupManager\SetupManager.csproj" (
   echo       [!] SetupManager project not found, skipping.
 )
 
-echo [5/5] Staging output into tmp\build\%CONFIG% ...
+echo [5/6] Building portable edition (no VSTO registration required) ...
+if exist "%ROOT%\Portable\PPTAddinPortable.csproj" (
+  "%MSBUILD%" "%ROOT%\Portable\PPTAddinPortable.csproj" /t:Build /p:Configuration=%CONFIG% /v:minimal /nologo
+  if errorlevel 1 (
+    echo [ERROR] Portable build failed.
+    exit /b 1
+  )
+) else (
+  echo       [!] Portable project not found, skipping.
+)
+
+echo [6/6] Staging output into tmp\build\%CONFIG% ...
 set "OUT=%ROOT%\bin\%CONFIG%\"
 if not exist "%OUT%PowerPointAddIn.dll" (
   echo [ERROR] Expected output not found: %OUT%PowerPointAddIn.dll
@@ -106,6 +117,16 @@ xcopy /Y /E /I /Q "%OUT%*.*" "%STAGE%\" >nul
 rem SetupManager (install / uninstall / repair / A-B update) goes to package root
 if exist "%ROOT%\SetupManager\bin\%CONFIG%\SetupManager.exe" copy /Y "%ROOT%\SetupManager\bin\%CONFIG%\SetupManager.exe" "%STAGE%\" >nul
 if exist "%ROOT%\SetupManager\update.json.template" copy /Y "%ROOT%\SetupManager\update.json.template" "%STAGE%\update.json" >nul
+rem Portable edition lives in its own "protable" folder under pptaddin, so users can
+rem tell it apart from the VSTO-registered edition at a glance.
+set "PORTABLE_OUT=%ROOT%\Portable\bin\%CONFIG%\"
+if exist "%PORTABLE_OUT%PPTAddinPortable.exe" (
+  if not exist "%STAGE%\protable" mkdir "%STAGE%\protable"
+  xcopy /Y /E /I /Q "%PORTABLE_OUT%*.*" "%STAGE%\protable\" >nul
+  if exist "%ROOT%\icon.ico" copy /Y "%ROOT%\icon.ico" "%STAGE%\protable\ico.ico" >nul
+) else (
+  echo       [!] Portable binary not found, protable folder skipped.
+)
 rem Universal COM registrar (PowerPoint + WPS) goes with the package
 if exist "%ROOT%\register-com-addin.bat" copy /Y "%ROOT%\register-com-addin.bat" "%STAGE%\" >nul
 rem Bundle available runtime installers under runtime\ so the offline installer works
