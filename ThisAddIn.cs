@@ -226,6 +226,9 @@ namespace PowerPointAddIn
             // 控制指令广播到“放映大屏 + 演讲者视图”的全部网页覆盖层。
             WebControl.InitializeOverlayCommandHandler(BroadcastControlToOverlays);
 
+            // 通知便携版：VSTO 插件已运行，便携版无需再显示实时网页（避免双层生效）。
+            VstoPortableSignal.Start();
+
             _taskPane = this.CustomTaskPanes.Add(_webViewPanel, AddinL10n.T("网页浏览器", "Web Browser"));
             _taskPane.VisibleChanged += TaskPane_VisibleChanged;
             _taskPane.Visible = true;
@@ -1509,6 +1512,7 @@ namespace PowerPointAddIn
 
             // 停止所有Web控制台活动
             WebControl.StopAll();
+            VstoPortableSignal.Stop();
 
             // 清理WebView2数据
             CleanupWebView2Data();
