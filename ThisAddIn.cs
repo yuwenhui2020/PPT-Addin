@@ -148,6 +148,36 @@ namespace PowerPointAddIn
                 return Screen.PrimaryScreen.Bounds;
             }
         }
+        /// <summary>
+        /// 不再假设第 1 个窗口是大屏、第 2 个是演讲者视图（PowerPoint/WPS 顺序并不保证）。
+        /// 按客户区面积排序：最大的作为放映大屏，其余中最大的一个作为演讲者视图。
+        /// </summary>
+        private void GetSlideShowWindowHandles(out IntPtr mainHwnd, out IntPtr presenterHwnd)
+        {
+            mainHwnd = IntPtr.Zero;
+            presenterHwnd = IntPtr.Zero;
+            try
+            {
+                int count = Application.SlideShowWindows.Count;
+                var candidates = new List<KeyValuePair<IntPtr, long>>();
+                for (int i = 1; i <= count; i++)
+                {
+                    IntPtr hwnd = (IntPtr)Application.SlideShowWindows[i].HWND;
+                    RECT rect;
+                    long area = 0;
+                    if (GetClientRect(hwnd, out rect))
+                        area = (long)Math.Max(0, rect.Right - rect.Left) * Math.Max(0, rect.Bottom - rect.Top);
+                    if (area <= 0 && GetWindowRect(hwnd, out rect))
+                        area = (long)Math.Max(0, rect.Right - rect.Left) * Math.Max(0, rect.Bottom - rect.Top);
+                    candidates.Add(new KeyValuePair<IntPtr, long>(hwnd, area));
+                }
+                candidates.Sort((a, b) => b.Value.CompareTo(a.Value));
+                if (candidates.Count > 0) mainHwnd = candidates[0].Key;
+                if (candidates.Count > 1) presenterHwnd = candidates[1].Key;
+            }
+            catch { }
+        }
+
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
             WriteTrace("==========================================================");
@@ -193,6 +223,8 @@ namespace PowerPointAddIn
             // 把主 STA 线程上创建的窗体交给 WebControl，作为 Web 控制台远程
             // 翻页/点击/状态查询调用 COM 与 WinForms 时的封送宿主。
             WebControl.InitializeUiHost(_webViewPanel);
+            // 控制指令广播到“放映大屏 + 演讲者视图”的全部网页覆盖层。
+            WebControl.InitializeOverlayCommandHandler(BroadcastControlToOverlays);
 
             _taskPane = this.CustomTaskPanes.Add(_webViewPanel, AddinL10n.T("网页浏览器", "Web Browser"));
             _taskPane.VisibleChanged += TaskPane_VisibleChanged;
@@ -239,8 +271,9 @@ namespace PowerPointAddIn
                     try
                     {
                         if (!_isInSlideShow || Application.SlideShowWindows.Count == 0) return;
-                        var slideShowHwnd = (IntPtr)Application.SlideShowWindows[1].HWND;
-                        if (hwnd == slideShowHwnd)
+                        IntPtr mainHwnd, presenterHwnd;
+                        GetSlideShowWindowHandles(out mainHwnd, out presenterHwnd);
+                        if (hwnd == mainHwnd || hwnd == presenterHwnd)
                         {
                             // 先退订再订阅，防止多次焦点事件重复挂载导致重复显示
                             System.Windows.Forms.Application.Idle -= OnIdleShowWebView;
@@ -258,6 +291,54 @@ namespace PowerPointAddIn
                 System.Diagnostics.Debug.WriteLine($"WinEventProc error: {ex.Message}");
             }
         }
+        /// <summary>
+        /// 把远程/控制台控制指令投递到所有网页覆盖层：
+        /// 放映大屏(_activeWebViews)与演讲者视图(_presenterViewWebViews)各一份，
+        /// 从而保证两边网页内容同步响应翻页、点击、起停放映。
+        /// </summary>
+        private void BroadcastControlToOverlays(string command, int screenX, int screenY)
+        {
+            if (string.IsNullOrEmpty(command)) return;
+            foreach (var dict in new[] { _activeWebViews, _presenterViewWebViews })
+            {
+                foreach (var form in dict.Values.ToList())
+                {
+                    try
+                    {
+                        if (form == null || form.IsDisposed) continue;
+                        Action send = () => form.PostControlEvent(command, screenX, screenY);
+                        if (form.InvokeRequired) form.BeginInvoke(send);
+                        else send();
+                    }
+                    catch (Exception ex)
+                    {
+                        WriteTrace($"[控制同步] 投递失败: {ex.Message}");
+                    }
+                }
+            }
+        }
+
+        /// <summary>判断屏幕绝对坐标是否落在任一网页覆盖层内（用于避免重复点击）。</summary>
+        public bool IsPointInsideOverlay(int x, int y)
+        {
+            foreach (var dict in new[] { _activeWebViews, _presenterViewWebViews })
+            {
+                foreach (var form in dict.Values.ToList())
+                {
+                    try
+                    {
+                        if (form == null || form.IsDisposed || !form.IsHandleCreated || !form.Visible) continue;
+                        RECT rect;
+                        if (!GetWindowRect(form.Handle, out rect)) continue;
+                        if (x >= rect.Left && x <= rect.Right && y >= rect.Top && y <= rect.Bottom)
+                            return true;
+                    }
+                    catch { }
+                }
+            }
+            return false;
+        }
+
         private void InitializeSlideMonitor()
         {
             _slideMonitorTimer = new System.Windows.Forms.Timer();
@@ -801,16 +882,20 @@ namespace PowerPointAddIn
                     // 每个 SlideShowWindow 的客户区恰好就是"当前幻灯片"的显示区域，
                     // 因此对每个窗口都用同一套"幻灯片磅值 -> 物理像素"的映射即可精确覆盖。
                     // 这样无论是全屏还是演讲者视图，翻页后都会随页面切换刷新并显示实时网页。
-                    int windowCount = Application.SlideShowWindows.Count;
-                    for (int i = 1; i <= windowCount; i++)
+                    IntPtr mainHwnd, presenterHwnd;
+                    GetSlideShowWindowHandles(out mainHwnd, out presenterHwnd);
+                    var windows = new List<KeyValuePair<IntPtr, bool>>();
+                    if (mainHwnd != IntPtr.Zero) windows.Add(new KeyValuePair<IntPtr, bool>(mainHwnd, false));
+                    if (presenterHwnd != IntPtr.Zero) windows.Add(new KeyValuePair<IntPtr, bool>(presenterHwnd, true));
+
+                    foreach (var windowInfo in windows)
                     {
                         // 每个窗口独立 try：某个窗口(如演讲者视图)在过渡瞬间取句柄/定位
                         // 抛异常时，不影响其它窗口，且定时器每 200ms 还会自动重试。
                         try
                         {
-                            var winHwnd = (IntPtr)Application.SlideShowWindows[i].HWND;
-                            // 第一个窗口作为主窗口(全屏)，其余窗口作为演讲者视图等额外窗口
-                            bool isPresenter = (i != 1);
+                            var winHwnd = windowInfo.Key;
+                            bool isPresenter = windowInfo.Value;
 
                             var form = GetOrCreateWebViewForSlide(currentSlide, webContent, webWidth, webHeight, isPresenter);
 
@@ -829,7 +914,7 @@ namespace PowerPointAddIn
                         }
                         catch (Exception ex)
                         {
-                            System.Diagnostics.Debug.WriteLine($"为窗口{i}创建覆盖层失败(将重试): {ex.Message}");
+                            System.Diagnostics.Debug.WriteLine($"为放映窗口创建覆盖层失败(将重试): {ex.Message}");
                         }
                     }
                 }
@@ -1102,7 +1187,23 @@ namespace PowerPointAddIn
                     return;
                 }
 
-                // 取得"全屏所在屏幕"的有效 DPI（每监视器），用于诊断与清晰度确认
+                // 多显示器兜底：把覆盖层限制在虚拟桌面范围内。
+                // 放映窗口被拖到副屏、或换页过渡时，极端几何可能算出屏幕外坐标；
+                // 裁剪后至少保证覆盖层留在某块真实屏幕上，不会“突然消失”。
+                try
+                {
+                    var virtualScreen = SystemInformation.VirtualScreen;
+                    if (absLeft < virtualScreen.Left) { width -= virtualScreen.Left - absLeft; absLeft = virtualScreen.Left; }
+                    if (absTop < virtualScreen.Top) { height -= virtualScreen.Top - absTop; absTop = virtualScreen.Top; }
+                    if (absLeft + width > virtualScreen.Right) width = virtualScreen.Right - absLeft;
+                    if (absTop + height > virtualScreen.Bottom) height = virtualScreen.Bottom - absTop;
+                    if (width < 1) width = 1;
+                    if (height < 1) height = 1;
+                }
+                catch { }
+
+                // 取得"该放映窗口所在屏幕"的有效 DPI（每监视器），用于诊断与清晰度确认。
+                // 坐标本身取自 Win32 客户区的物理像素，不再做人工 DPI 缩放，避免双重换算。
                 uint monitorDpiX = 96, monitorDpiY = 96;
                 try
                 {
@@ -1201,9 +1302,10 @@ namespace PowerPointAddIn
                     }
                 }
 
-                int idx = isPresenter ? 2 : 1;
-                if (idx > Application.SlideShowWindows.Count) idx = 1;
-                IntPtr winHwnd = (IntPtr)Application.SlideShowWindows[idx].HWND;
+                IntPtr mainHwnd, presenterHwnd;
+                GetSlideShowWindowHandles(out mainHwnd, out presenterHwnd);
+                IntPtr winHwnd = isPresenter ? presenterHwnd : mainHwnd;
+                if (winHwnd == IntPtr.Zero) return;
 
                 // 获取或创建该窗口对应的覆盖层（演讲者视图在放映中途才出现时也能补建）
                 var form = GetOrCreateWebViewForSlide(slide, webContent, webWidth, webHeight, isPresenter);

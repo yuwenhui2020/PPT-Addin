@@ -67,6 +67,27 @@ namespace PowerPointAddIn
             _uiHost = host;
         }
 
+        // 由 ThisAddIn 注册：把控制指令同时投递到“放映大屏 + 演讲者视图”的所有网页覆盖层。
+        // 使用委托而非直接引用 ThisAddIn，避免 WebControl 与插件 UI 层紧耦合。
+        private static Action<string, int, int> _overlayCommandHandler;
+
+        public static void InitializeOverlayCommandHandler(Action<string, int, int> handler)
+        {
+            _overlayCommandHandler = handler;
+        }
+
+        /// <summary>把翻页/点击指令广播给所有网页覆盖层（含演讲者视图）。</summary>
+        private static void BroadcastOverlayCommand(string command, int x = 0, int y = 0)
+        {
+            InvokeOnSta(() =>
+            {
+                var handler = _overlayCommandHandler;
+                if (handler == null) return;
+                try { handler(command, x, y); }
+                catch (Exception ex) { Debug.WriteLine("广播网页控制指令失败: " + ex.Message); }
+            });
+        }
+
         /// <summary>
         /// 在 STA 主线程上同步执行委托并返回结果；宿主不可用时退化为直接执行。
         /// </summary>
@@ -686,6 +707,9 @@ namespace PowerPointAddIn
                         case "first": view.First(); break;
                         case "last": view.Last(); break;
                     }
+                    // 同步到放映大屏与演讲者视图上的网页覆盖层。
+                    // PowerPoint 自身负责同步幻灯片页码，这里同步的是网页内的交互状态。
+                    BroadcastOverlayCommand(command.ToLower());
                     return "OK";
                 }
                 catch (COMException ex)
@@ -713,6 +737,7 @@ namespace PowerPointAddIn
                     }
 
                     Globals.ThisAddIn.Application.ActivePresentation.SlideShowSettings.Run();
+                    BroadcastOverlayCommand("start");
                     return "OK";
                 }
                 catch (Exception ex)
@@ -730,6 +755,7 @@ namespace PowerPointAddIn
                 {
                     return "未在放映";
                 }
+                BroadcastOverlayCommand("stop");
                 Globals.ThisAddIn.Application.SlideShowWindows[1].View.Exit();
                 return "OK";
             });
@@ -1033,8 +1059,17 @@ namespace PowerPointAddIn
                                 // 是 WPS/Office 偶发闪退的常见诱因；这里改为同步封送并移除 DoEvents。
                                 InvokeOnSta(() =>
                                 {
-                                    System.Windows.Forms.Cursor.Position = new System.Drawing.Point(x, y);
-                                    MouseClick();
+                                    // 若点击落在网页覆盖层上，只走语义消息（网页内 elementFromPoint），
+                                    // 避免 OS 级鼠标点击同时落到 PowerPoint 造成“翻页+网页点击”双触发。
+                                    bool insideOverlay = false;
+                                    try { insideOverlay = Globals.ThisAddIn.IsPointInsideOverlay(x, y); }
+                                    catch { insideOverlay = false; }
+                                    if (!insideOverlay)
+                                    {
+                                        System.Windows.Forms.Cursor.Position = new System.Drawing.Point(x, y);
+                                        MouseClick();
+                                    }
+                                    BroadcastOverlayCommand("click", x, y);
                                 });
                             }
                         }
