@@ -101,6 +101,7 @@ namespace PPTAddinPortable
             _trayMenu.Items.Add(new ToolStripSeparator());
             AddEditMenuItems(_trayMenu);
             AddExtrasMenuItems(_trayMenu);
+            AddToolMenuItems(_trayMenu);
             _languageItem = new ToolStripMenuItem(
                 AppL10n.T("语言：中文（点击查看当前）", "Language: English (click to inspect)"));
             _languageItem.Click += (s, e) => ToggleLanguage();

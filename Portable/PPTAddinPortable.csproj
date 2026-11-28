@@ -47,6 +47,10 @@
       <HintPath>..\packages\Microsoft.Web.WebView2.1.0.3351.48\lib\net462\Microsoft.Web.WebView2.WinForms.dll</HintPath>
       <Private>True</Private>
     </Reference>
+    <Reference Include="QRCoder, Version=1.6.0.0, Culture=neutral, PublicKeyToken=c4ed5b9ae8358a28, processorArchitecture=MSIL">
+      <HintPath>..\packages\QRCoder.1.6.0\lib\net40\QRCoder.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
       <HintPath>..\packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll</HintPath>
       <Private>True</Private>
@@ -86,6 +90,11 @@
     <Compile Include="WebBrowserForm.Designer.cs" />
     <Compile Include="PortableHost.cs" />
     <Compile Include="VstoSignal.cs" />
+    <Compile Include="QRCodePanel.cs" />
+    <Compile Include="QRCodePanel.Designer.cs" />
+    <Compile Include="SymbolPanel.cs" />
+    <Compile Include="SymbolPanel.Designer.cs" />
+    <Compile Include="MainForm.Tools.cs" />
     <Compile Include="WebControl.cs" />
     <Compile Include="MainForm.Extras.cs" />
     <Compile Include="PortableAutoStart.cs" />
@@ -93,6 +102,11 @@
     <Compile Include="MainForm.Edit.cs" />
     <Compile Include="WebViewCodeEditorForm.cs" />
     <Compile Include="PortableControlForm.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="QRCodePanel.resx">
+      <DependentUpon>QRCodePanel.cs</DependentUpon>
+    </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\WebConsole\index.html">
