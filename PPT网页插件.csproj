@@ -148,6 +148,7 @@
     <Reference Include="System" />
     <Reference Include="System.Data" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
     <Reference Include="System.ServiceProcess" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
@@ -236,6 +237,10 @@
       <DependentUpon>ContactForm.cs</DependentUpon>
     </Compile>
     <Compile Include="FirewallHelper.cs" />
+    <Compile Include="PlaceholderHtmlStore.cs" />
+    <Compile Include="WebViewCodeEditorForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="SymbolPanel.cs">
       <SubType>UserControl</SubType>
     </Compile>

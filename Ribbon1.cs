@@ -28,6 +28,10 @@ namespace PowerPointAddIn
         {
             Globals.ThisAddIn.ToggleTaskPane();
         }
+        public void EditWebViewCode(Office.IRibbonControl control)
+        {
+            Globals.ThisAddIn.EditSelectedWebViewCode();
+        }
         public void ToggleQRCodePanel(Office.IRibbonControl control)
         {
             Globals.ThisAddIn.ToggleQRCodePanel();
@@ -65,6 +69,10 @@ namespace PowerPointAddIn
         public string GetPanelButtonLabel(Office.IRibbonControl control)
         {
             return AddinL10n.T("面板开关", "Toggle Panel");
+        }
+        public string GetEditWebViewCodeLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("编辑网页代码", "Edit Web Code");
         }
         public string GetWebConsoleButtonLabel(Office.IRibbonControl control)
         {

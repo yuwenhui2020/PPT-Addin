@@ -467,10 +467,11 @@ namespace PowerPointAddIn
                 string shapeName = "WebViewContainer_" + Guid.NewGuid().ToString();
                 shape.Name = shapeName;
 
-                // 将URL和尺寸信息存储在形状的标签中
-                shape.Tags.Add("WebViewUrl", url);
-                shape.Tags.Add("WebViewWidth", width.ToString());
-                shape.Tags.Add("WebViewHeight", height.ToString());
+                // 将URL和尺寸信息存储在形状的标签中。
+                // URL 使用大小写安全编码保存，避免 PowerPoint 把 Tag 值转为大写后破坏路径。
+                PlaceholderHtmlStore.SetUrl(shape, url);
+                PlaceholderHtmlStore.SetTag(shape, "WebViewWidth", width.ToString());
+                PlaceholderHtmlStore.SetTag(shape, "WebViewHeight", height.ToString());
 
                 // 添加灰色背景和边框
                 shape.Fill.ForeColor.RGB = System.Drawing.Color.LightGray.ToArgb() & 0xFFFFFF;
@@ -495,6 +496,95 @@ namespace PowerPointAddIn
                 MessageBox.Show($"添加网页失败: {ex.Message}");
             }
         }
+        /// <summary>
+        /// 编辑当前幻灯片上的网页占位符：可同时修改网址与内置完整 HTML 源码。
+        /// 优先使用当前选中的形状；若选中的不是占位符，则取当前页第一个占位符。
+        /// </summary>
+        public void EditSelectedWebViewCode()
+        {
+            try
+            {
+                var slide = Application.ActiveWindow.View.Slide;
+                Microsoft.Office.Interop.PowerPoint.Shape target = null;
+
+                try
+                {
+                    var selection = Application.ActiveWindow.Selection;
+                    if (selection != null &&
+                        selection.Type == Microsoft.Office.Interop.PowerPoint.PpSelectionType.ppSelectionShapes &&
+                        selection.ShapeRange.Count == 1)
+                    {
+                        target = selection.ShapeRange[1];
+                    }
+                }
+                catch { }
+
+                if (target == null || !IsWebViewPlaceholder(target))
+                {
+                    foreach (Microsoft.Office.Interop.PowerPoint.Shape shape in slide.Shapes)
+                    {
+                        if (IsWebViewPlaceholder(shape)) { target = shape; break; }
+                    }
+                }
+
+                if (target == null)
+                {
+                    MessageBox.Show(
+                        AddinL10n.T("当前幻灯片没有网页占位符。请先用“添加网页”创建一个，或选中已有占位符。",
+                            "No web placeholder on this slide. Add one first, or select an existing placeholder."),
+                        AddinL10n.T("提示", "Notice"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+
+                string url = PlaceholderHtmlStore.GetUrl(target) ?? string.Empty;
+                string html = PlaceholderHtmlStore.ReadHtml(target) ?? string.Empty;
+                bool useHtml = PlaceholderHtmlStore.HasHtml(target);
+                IntPtr hostHwnd = IntPtr.Zero;
+                try { hostHwnd = new IntPtr(Application.ActiveWindow.HWND); } catch { }
+
+                using (var editor = new WebViewCodeEditorForm(url, html, useHtml, hostHwnd))
+                {
+                    if (editor.ShowDialog() != DialogResult.OK) return;
+
+                    PlaceholderHtmlStore.SetUrl(target, editor.Url);
+                    PlaceholderHtmlStore.WriteHtml(target, editor.UseHtml ? editor.Html : null);
+                    PlaceholderHtmlStore.SetTag(target, "WebViewWidth", ((int)target.Width).ToString());
+                    PlaceholderHtmlStore.SetTag(target, "WebViewHeight", ((int)target.Height).ToString());
+
+                    // 放映中编辑：立即重建当前页覆盖层，使修改当场生效。
+                    if (_isInSlideShow && Application.SlideShowWindows.Count > 0)
+                    {
+                        DisposeWebViewForSlide(slide);
+                        ShowWebViewForCurrentSlide();
+                    }
+
+                    MessageBox.Show(
+                        AddinL10n.T("已保存网页占位符。保存 PPT 后，内置网页代码会随文件一起保存。",
+                            "Web placeholder saved. The embedded HTML is stored inside the PPT after you save it."),
+                        AddinL10n.T("完成", "Done"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                WriteTrace($"[编辑占位符] 失败: {ex.Message}");
+                MessageBox.Show(
+                    AddinL10n.T("编辑网页占位符失败：", "Failed to edit web placeholder: ") + ex.Message,
+                    AddinL10n.T("错误", "Error"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static bool IsWebViewPlaceholder(Microsoft.Office.Interop.PowerPoint.Shape shape)
+        {
+            if (shape == null) return false;
+            try
+            {
+                if (!shape.Name.StartsWith("WebViewContainer_", StringComparison.OrdinalIgnoreCase)) return false;
+                return !string.IsNullOrEmpty(PlaceholderHtmlStore.GetUrl(shape)) ||
+                       PlaceholderHtmlStore.HasHtml(shape);
+            }
+            catch { return false; }
+        }
+
         private void Application_SlideShowNextSlide(SlideShowWindow Wn)
         {
             if (_isInSlideShow)

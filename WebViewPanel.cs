@@ -12,10 +12,26 @@ namespace PowerPointAddIn
         public event Action<string, int, int> AddWebViewRequested;
         private bool _consoleEnabled = false;
         private string _consoleUrl = "";
+        private Button _btnEditCode;
         public WebViewPanel()
         {
             InitializeComponent();
+            // 代码方式新增“编辑网页代码”按钮，避免改动设计器生成的坐标布局。
+            _btnEditCode = new Button
+            {
+                Location = new Point(15, 175),
+                Size = new Size(247, 28),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                UseVisualStyleBackColor = true
+            };
+            _btnEditCode.Click += (s, e) => Globals.ThisAddIn.EditSelectedWebViewCode();
+            Controls.Add(_btnEditCode);
             UpdateConsoleStatus();
+        }
+        private void UpdateEditButtonText()
+        {
+            if (_btnEditCode != null && !_btnEditCode.IsDisposed)
+                _btnEditCode.Text = AddinL10n.T("编辑网页代码（网址/HTML全文）", "Edit web code (URL / full HTML)");
         }
         public void UpdateConsoleStatus(bool enabled = false, string url = "")
         {
@@ -42,6 +58,7 @@ namespace PowerPointAddIn
                 AddinL10n.T("关闭控制台", "Turn off console") :
                 AddinL10n.T("开启控制台", "Turn on console");
 
+            UpdateEditButtonText();
             UpdateQRCode();
         }
         private void UpdateQRCode()

@@ -4,6 +4,9 @@ tmp/
 # WorkBuddy local memory / agent data
 .workbuddy/
 
+# Local source backups created before risky edits
+_backup/
+
 # Visual Studio / MSBuild build output
 .vs/
 bin/

@@ -9,6 +9,11 @@
                   size="large"
                   onAction="TogglePanel"
                   imageMso="HappyFace" />
+          <button id="EditWebViewCodeButton"
+                  getLabel="GetEditWebViewCodeLabel"
+                  size="large"
+                  onAction="EditWebViewCode"
+                  imageMso="HappyFace" />
         </group>
 		<group id="webcontrol" getLabel="GetGroupWebControlLabel">
           <button id="WebConsoleButton"
