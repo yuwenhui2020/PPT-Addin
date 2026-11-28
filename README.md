@@ -79,12 +79,23 @@ wps ppt和ms office powerpoint的支持
 
 旧的 `安装工具.bat` 与 `register-com-addin.bat` 仍然保留，可用于命令行快速安装/注册。
 
-##### Win7 / Win8.1 兼容性（重要）
-插件本体已降到 .NET Framework 4.6.2，可运行于 Win7 + Office 2013/2016。但 **WebView2 运行时在 Win7/8/8.1 上最高只支持 109.0.1518.78**（110 起要求 Win10+），自动更新版（Evergreen）会升级到不受支持的版本导致网页显示失效。安装管理工具会自动检测：
+##### WebView2 运行时管理（下载 / 安装控制 / 便携版）
+安装管理工具主界面下半部分是 **WebView2 运行时管理面板**，可独立检测、下载、安装 WebView2，不影响插件本身的安装状态：
 
-- Win10/11：任意已安装 WebView2 版本均可，缺失时尝试静默安装。
-- Win7/8/8.1：若检测到版本 > 109，会提示改用 **Fixed Version 109**；请把 `WebView2Fixed109.exe`（微软 Update Catalog 的 109 固定版）放到包内 `runtime\` 目录后重装，安装程序会自动静默安装。
-- 环境卡片在界面上实时显示系统版本、.NET/WebView2/Office/WPS 检测结果，不满足时给出提示。
+- **环境检测**：显示系统 Evergreen 版本与架构（x86/x64/per-user）、随包便携固定版版本与目录、当前“有效运行时”及是否兼容；点“刷新检测”随时更新。
+- **两种安装方式**：
+  - **系统安装（Evergreen）**：默认用微软官方引导程序在线安装（地址 `https://go.microsoft.com/fwlink/p/?LinkId=2124703`），安装后再次检测确认；Win7/8/8.1 上会先弹出兼容性警告。
+  - **便携内置（固定版）**：把固定版本 CAB 解包到插件目录的 `WebView2Runtime\`，同时同步到 A/B 两槽——**不写注册表、不依赖系统运行时**，适合无网络/受限环境或 Win7/8/8.1。支持粘贴 Microsoft Update Catalog 的 CAB 下载地址，或点“选择本地CAB”直接选已下载的包。
+- **下载控制**：实时显示下载速度（KB/s 或 MB/s）、已下载大小、进度条与阶段说明；可 **暂停 / 继续 / 取消**。已下载部分保存在 `.partial` 文件，支持 HTTP Range **断点续传**；完成后校验 SHA256（如提供），校验通过才原子落地。
+- **便携版分发**：`build.bat` 会自动把项目根目录 `WebView2Runtime\` 目录打进分发包（如存在）。接收方无需安装系统 WebView2，插件会自动优先加载包内固定版。部署时会自动执行 `icacls` 授权（ALL APPLICATION PACKAGES 等，微软对固定版的强制要求）。
+
+##### Win7 / Win8.1 兼容性（重要）
+插件本体已降到 .NET Framework 4.6.2，可运行于 Win7 + Office 2013/2016。但 **WebView2 运行时在 Win7/8/8.1 上最高只支持 109.0.1518.78**（110 起要求 Win10+），自动更新版（Evergreen）会升级到不受支持的版本导致网页显示失效。推荐用上面的 **便携内置（固定版）** 方式部署 109 固定版：
+
+- 固定版运行时包名为 `Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab`（或 x86），从 [Microsoft Update Catalog](https://www.catalog.update.microsoft.com/Search.aspx?q=Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78) 搜索下载。
+- 在安装管理工具里选“便携内置”，粘贴 CAB 地址或选择本地 CAB，点“下载并安装”即可；管理器会用系统 `expand.exe -F:*` 解包（微软推荐方式），并验证 `msedgewebview2.exe` 存在。
+- 若坚持用系统 Evergreen：Win10/11 任意版本可用；Win7/8/8.1 检测到版本 > 109 会被阻止并提示改用固定版。
+- 环境卡片与 WebView2 管理面板都会实时显示检测结果与不兼容提示。
 ##### WPS 完整支持（通用 COM 加载项）
 构建产物目录中的 `register-com-addin.bat` 是通用 COM 加载项注册脚本，同时为 PowerPoint 与 WPS 演示注册，覆盖当前用户(HKCU)以及 32/64 位注册表位置：
 
@@ -163,6 +174,7 @@ wps ppt和ms office powerpoint的支持
 - **安装管理工具**：新增 net462 WinForms 程序 `SetupManager.exe`，集成安装/卸载/修复、UAC 提权、安装目录可选、注册表写入（PowerPoint + WPS）、Web 控制台端口初始化、A/B 无干扰更新与一键回滚，并提供中英双语（识别系统语言）。
 - **插件双语**：Ribbon、任务窗格标题与 Web 控制台文案支持中英双语，与安装管理工具共用语言偏好。
 - **Win7 兼容**：针对 WebView2 在旧系统上 109 版本上限做自动检测与提示。
+- **WebView2 下载管理**：新增可暂停/继续/取消的下载器，实时显示速度与进度、支持断点续传与 SHA256 校验；新增系统 Evergreen 与便携固定版两种安装方式，便携版随包分发、不依赖系统运行时（详见“WebView2 运行时管理”一节）。
 - **占位符内置完整网页代码**：HTML/CSS/JS 全文经 GZip + 大写 Base32 分片保存在形状 Tag 中，避开 PowerPoint 将 Tag 值转为大写导致的破坏；随 PPT 保存、可再次编辑，并保留 URL 回退。
 - **直接新建 / 编辑入口**：功能区与任务窗格均可「新建HTML占位符」「编辑网页代码」，支持修改网址与完整代码并保存。
 - **WebView2 内联渲染**：使用 `NavigateToString` 渲染内置 HTML，按内容指纹判断是否重载，避免反复导航白屏；`http://pptaddin.local/` 映射到 PPT 目录以加载相对资源。
