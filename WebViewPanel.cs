@@ -27,17 +27,20 @@ namespace PowerPointAddIn
             {
                 var code = WebControl.AccessCode;
                 if (_consoleEnabled && !string.IsNullOrEmpty(code))
-                    codeLine = $"\n\n本次访问码：{code}\n（地址已自动带上，一般无需手工输入）";
+                    codeLine = AddinL10n.T(
+                        $"\n\n本次访问码：{code}\n（地址已自动带上，一般无需手工输入）",
+                        $"\n\nAccess code: {code}\n(the link already includes it, no manual entry needed)");
             }
             catch { }
 
             lblConsoleStatus.Text = _consoleEnabled ?
-                $"控制台已启用：您可直接点击\n {_consoleUrl}{codeLine}" :
-                "控制台未启用";
+                AddinL10n.T($"控制台已启用：您可直接点击\n {_consoleUrl}{codeLine}",
+                            $"Console enabled: click to open\n {_consoleUrl}{codeLine}") :
+                AddinL10n.T("控制台未启用", "Console disabled");
 
             btnToggleConsole.Text = _consoleEnabled ?
-                "关闭控制台" :
-                "开启控制台";
+                AddinL10n.T("关闭控制台", "Turn off console") :
+                AddinL10n.T("开启控制台", "Turn on console");
 
             UpdateQRCode();
         }

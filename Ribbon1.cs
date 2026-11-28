@@ -40,6 +40,45 @@ namespace PowerPointAddIn
         {
             return true; // 始终显示
         }
+
+        // ---- 双语 getLabel 回调（由 Ribbon1.xml 的 getLabel 触发） ----
+        public string GetTabLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("PPT插件", "PPT Add-in");
+        }
+        public string GetGroupInsertWebLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("添加网页", "Insert Web");
+        }
+        public string GetGroupWebControlLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("网页控制", "Web Control");
+        }
+        public string GetGroupQrcodeLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("二维码", "QR Code");
+        }
+        public string GetGroupSymbolsLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("特殊符号", "Symbols");
+        }
+        public string GetPanelButtonLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("面板开关", "Toggle Panel");
+        }
+        public string GetWebConsoleButtonLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("Web控制台", "Web Console");
+        }
+        public string GetQrcodeButtonLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("添加二维码", "Add QR Code");
+        }
+        public string GetSymbolsButtonLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("添加符号", "Add Symbol");
+        }
+
         #region IRibbonExtensibility 成员
 
         public string GetCustomUI(string ribbonID)

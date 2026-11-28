@@ -2,31 +2,31 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" xmlns:x="urn:schemas-microsoft-com:office:office" onLoad="Ribbon_Load">
 	<ribbon>
     <tabs>
-		<tab idMso="TabAddIns" label="PPT插件" getVisible="GetVisible">
-        <group id="insertweb" label="添加网页">
-          <button id="TogglePanelButton" 
-                  label="面板开关" 
+		<tab idMso="TabAddIns" getLabel="GetTabLabel" getVisible="GetVisible">
+        <group id="insertweb" getLabel="GetGroupInsertWebLabel">
+          <button id="TogglePanelButton"
+                  getLabel="GetPanelButtonLabel"
                   size="large"
                   onAction="TogglePanel"
                   imageMso="HappyFace" />
         </group>
-		<group id="webcontrol" label="网页控制">
-          <button id="WebConsoleButton" 
-				  label="Web控制台" 
+		<group id="webcontrol" getLabel="GetGroupWebControlLabel">
+          <button id="WebConsoleButton"
+				  getLabel="GetWebConsoleButtonLabel"
 				  size="large"
 				  onAction="ToggleWebConsole"
 				  imageMso="SlideShowInAWindow" />
         </group>
-		  <group id="qrcode" label="二维码">
+		  <group id="qrcode" getLabel="GetGroupQrcodeLabel">
 			  <button id="ToggleQRCodePanelButton"
-					  label="添加二维码"
+					  getLabel="GetQrcodeButtonLabel"
 					  size="large"
 					  onAction="ToggleQRCodePanel"
 					  imageMso="InsertInlineFrame" />
 	     </group>
-		 <group id="symbols" label="特殊符号">
+		 <group id="symbols" getLabel="GetGroupSymbolsLabel">
 			<button id="ToggleSymbolPanelButton"
-					label="添加符号"
+					getLabel="GetSymbolsButtonLabel"
 					size="large"
 					onAction="ToggleSymbolPanel"
 					imageMso="SymbolInsertGallery" />

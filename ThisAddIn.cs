@@ -173,7 +173,7 @@ namespace PowerPointAddIn
             // 翻页/点击/状态查询调用 COM 与 WinForms 时的封送宿主。
             WebControl.InitializeUiHost(_webViewPanel);
 
-            _taskPane = this.CustomTaskPanes.Add(_webViewPanel, "网页浏览器");
+            _taskPane = this.CustomTaskPanes.Add(_webViewPanel, AddinL10n.T("网页浏览器", "Web Browser"));
             _taskPane.VisibleChanged += TaskPane_VisibleChanged;
             _taskPane.Visible = true;
 
@@ -1303,7 +1303,7 @@ namespace PowerPointAddIn
             {
                 _symbolPanel = new SymbolPanel();
                 _symbolPanel.AddSymbolRequested += AddSymbolToSlide;
-                _symbolPane = this.CustomTaskPanes.Add(_symbolPanel, "特殊符号");
+                _symbolPane = this.CustomTaskPanes.Add(_symbolPanel, AddinL10n.T("特殊符号", "Symbols"));
                 _symbolPane.DockPosition = Office.MsoCTPDockPosition.msoCTPDockPositionRight;
                 _symbolPane.Width = 300;
             }
@@ -1380,7 +1380,7 @@ namespace PowerPointAddIn
             {
                 _qrCodePanel = new QRCodePanel();
                 _qrCodePanel.AddQRCodeRequested += AddQRCodeToSlide;
-                _qrCodePane = this.CustomTaskPanes.Add(_qrCodePanel, "二维码生成器");
+                _qrCodePane = this.CustomTaskPanes.Add(_qrCodePanel, AddinL10n.T("二维码生成器", "QR Code Generator"));
                 _qrCodePane.DockPosition = Office.MsoCTPDockPosition.msoCTPDockPositionRight;
                 _qrCodePane.Width = 300;
             }
