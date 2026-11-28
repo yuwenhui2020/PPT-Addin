@@ -14,6 +14,11 @@
                   size="large"
                   onAction="EditWebViewCode"
                   imageMso="HappyFace" />
+          <button id="AddWebViewCodeButton"
+                  getLabel="GetAddWebViewCodeLabel"
+                  size="large"
+                  onAction="AddWebViewCode"
+                  imageMso="HappyFace" />
         </group>
 		<group id="webcontrol" getLabel="GetGroupWebControlLabel">
           <button id="WebConsoleButton"

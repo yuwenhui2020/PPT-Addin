@@ -13,10 +13,11 @@ namespace PowerPointAddIn
         private bool _consoleEnabled = false;
         private string _consoleUrl = "";
         private Button _btnEditCode;
+        private Button _btnAddCode;
         public WebViewPanel()
         {
             InitializeComponent();
-            // 代码方式新增“编辑网页代码”按钮，避免改动设计器生成的坐标布局。
+            // 代码方式新增按钮，避免改动设计器生成的坐标布局。
             _btnEditCode = new Button
             {
                 Location = new Point(15, 175),
@@ -26,12 +27,25 @@ namespace PowerPointAddIn
             };
             _btnEditCode.Click += (s, e) => Globals.ThisAddIn.EditSelectedWebViewCode();
             Controls.Add(_btnEditCode);
+
+            _btnAddCode = new Button
+            {
+                Location = new Point(15, 209),
+                Size = new Size(247, 28),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                UseVisualStyleBackColor = true
+            };
+            _btnAddCode.Click += (s, e) => Globals.ThisAddIn.AddWebViewCode();
+            Controls.Add(_btnAddCode);
+
             UpdateConsoleStatus();
         }
         private void UpdateEditButtonText()
         {
             if (_btnEditCode != null && !_btnEditCode.IsDisposed)
                 _btnEditCode.Text = AddinL10n.T("编辑网页代码（网址/HTML全文）", "Edit web code (URL / full HTML)");
+            if (_btnAddCode != null && !_btnAddCode.IsDisposed)
+                _btnAddCode.Text = AddinL10n.T("新建内置HTML占位符", "Insert inline HTML placeholder");
         }
         public void UpdateConsoleStatus(bool enabled = false, string url = "")
         {

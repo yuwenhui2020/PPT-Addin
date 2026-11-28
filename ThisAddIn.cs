@@ -557,45 +557,88 @@ namespace PowerPointAddIn
         }
         private void AddWebViewToSlide(string url, int width, int height)
         {
+            CreateWebViewPlaceholder(url, null, null, width, height);
+        }
+
+        /// <summary>新建网页占位符；html 非空时直接把完整网页代码内置到形状里。</summary>
+        private Microsoft.Office.Interop.PowerPoint.Shape CreateWebViewPlaceholder(
+            string url, string html, string htmlHash, int width, int height)
+        {
             try
             {
                 var slide = Application.ActiveWindow.View.Slide;
                 var shapes = slide.Shapes;
 
-                var shape = shapes.AddShape(
-                    MsoAutoShapeType.msoShapeRectangle,
-                    0, 0, width, height);
+                var shape = shapes.AddShape(MsoAutoShapeType.msoShapeRectangle, 0, 0, width, height);
+                shape.Name = "WebViewContainer_" + Guid.NewGuid().ToString();
 
-                string shapeName = "WebViewContainer_" + Guid.NewGuid().ToString();
-                shape.Name = shapeName;
-
-                // 将URL和尺寸信息存储在形状的标签中。
-                // URL 使用大小写安全编码保存，避免 PowerPoint 把 Tag 值转为大写后破坏路径。
+                // URL 使用大小写安全编码保存；HTML 以压缩+Base32 分片保存在形状 Tag 中。
                 PlaceholderHtmlStore.SetUrl(shape, url);
+                PlaceholderHtmlStore.WriteHtml(shape, html);
                 PlaceholderHtmlStore.SetTag(shape, "WebViewWidth", width.ToString());
                 PlaceholderHtmlStore.SetTag(shape, "WebViewHeight", height.ToString());
 
-                // 添加灰色背景和边框
                 shape.Fill.ForeColor.RGB = System.Drawing.Color.LightGray.ToArgb() & 0xFFFFFF;
                 shape.Fill.Visible = MsoTriState.msoTrue;
                 shape.Line.ForeColor.RGB = System.Drawing.Color.DarkGray.ToArgb() & 0xFFFFFF;
-                shape.Line.Visible = false;//想要边框的自己修改这行为MsoTriState.msoTrue，然后上一行自己选颜色
+                shape.Line.Visible = false;
                 shape.Line.Weight = 1.00f;
 
-                // 只在幻灯片放映时创建WebView
                 if (_isInSlideShow && Application.SlideShowWindows.Count > 0)
                 {
-                    // 先移除同 SlideID 的旧记录，确保同一张幻灯片在字典中至多一条
                     RemoveBySlideId(_activeWebViews, slide.SlideID);
                     var webForm = new WebBrowserForm();
-                    webForm.AddWebView(url, width, height);
+                    webForm.AddWebViewContent(url, html, htmlHash, width, height);
                     _activeWebViews[slide] = webForm;
                     ShowWebViewForCurrentSlide();
+                }
+                return shape;
+            }
+            catch (Exception ex)
+            {
+                WriteTrace($"[添加占位符] 失败: {ex.Message}");
+                MessageBox.Show(
+                    AddinL10n.T("添加网页占位符失败：", "Failed to add web placeholder: ") + ex.Message,
+                    AddinL10n.T("错误", "Error"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return null;
+            }
+        }
+
+        /// <summary>直接新建“内置完整 HTML”的占位符，无需先填网址。</summary>
+        public void AddWebViewCode()
+        {
+            try
+            {
+                IntPtr hostHwnd = IntPtr.Zero;
+                try { hostHwnd = new IntPtr(Application.ActiveWindow.HWND); } catch { }
+                using (var editor = new WebViewCodeEditorForm(string.Empty, string.Empty, false, hostHwnd))
+                {
+                    if (editor.ShowDialog() != DialogResult.OK) return;
+                    if (!editor.UseHtml && string.IsNullOrWhiteSpace(editor.Url))
+                    {
+                        MessageBox.Show(
+                            AddinL10n.T("请填写网址，或勾选并填写内置网页代码。",
+                                "Enter a URL, or enable and enter inline HTML code."),
+                            AddinL10n.T("提示", "Notice"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    string hash = editor.UseHtml ? PlaceholderHtmlStore.Fingerprint(editor.Html) : null;
+                    var shape = CreateWebViewPlaceholder(editor.Url, editor.UseHtml ? editor.Html : null, hash, 400, 300);
+                    if (shape != null)
+                    {
+                        MessageBox.Show(
+                            AddinL10n.T("已创建网页占位符。保存 PPT 后内容会随文件一起保存。",
+                                "Web placeholder created. Content is saved inside the PPT when you save it."),
+                            AddinL10n.T("完成", "Done"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"添加网页失败: {ex.Message}");
+                WriteTrace($"[新建HTML占位符] 失败: {ex.Message}");
+                MessageBox.Show(
+                    AddinL10n.T("新建网页占位符失败：", "Failed to create web placeholder: ") + ex.Message,
+                    AddinL10n.T("错误", "Error"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
         /// <summary>

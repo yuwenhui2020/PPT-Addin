@@ -32,6 +32,10 @@ namespace PowerPointAddIn
         {
             Globals.ThisAddIn.EditSelectedWebViewCode();
         }
+        public void AddWebViewCode(Office.IRibbonControl control)
+        {
+            Globals.ThisAddIn.AddWebViewCode();
+        }
         public void ToggleQRCodePanel(Office.IRibbonControl control)
         {
             Globals.ThisAddIn.ToggleQRCodePanel();
@@ -73,6 +77,10 @@ namespace PowerPointAddIn
         public string GetEditWebViewCodeLabel(Office.IRibbonControl control)
         {
             return AddinL10n.T("编辑网页代码", "Edit Web Code");
+        }
+        public string GetAddWebViewCodeLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("新建HTML占位符", "Insert HTML Placeholder");
         }
         public string GetWebConsoleButtonLabel(Office.IRibbonControl control)
         {
