@@ -64,6 +64,16 @@ namespace PowerPointAddIn
             }
         }
         public string CurrentUrl { get; private set; }
+        // 内置 HTML 的指纹。非空表示当前显示的是 HTML 源码；为空表示显示的是网址。
+        public string CurrentHtmlHash { get; private set; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WinRect
+        {
+            public int Left, Top, Right, Bottom;
+        }
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out WinRect rect);
 
         // 日志写入的“安全包装”：诊断绝不能影响正常功能，任何失败都静默忽略
         private static void WriteTraceSafe(string message)
@@ -115,12 +125,130 @@ namespace PowerPointAddIn
             return string.Equals(CurrentUrl, NormalizeUrl(url), StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// 判断目标内容是否与当前已显示内容一致。
+        /// HTML 用内容指纹比较，网址用归一化 URL 比较；两者绝不混用，否则会反复导航白屏。
+        /// </summary>
+        public bool IsCurrentContent(string url, string html, string htmlHash)
+        {
+            if (!string.IsNullOrEmpty(htmlHash))
+                return string.Equals(CurrentHtmlHash, htmlHash, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(html);
+            return string.IsNullOrEmpty(CurrentHtmlHash) && IsCurrentUrl(url);
+        }
+
+        /// <summary>
+        /// 显示一段完整 HTML 源码。url 仍保留，用作相对资源的基准地址与回退地址。
+        /// </summary>
+        public void NavigateToContent(string url, string html, string htmlHash)
+        {
+            if (string.IsNullOrEmpty(html) || string.IsNullOrEmpty(htmlHash))
+            {
+                NavigateToUrl(url);
+                return;
+            }
+            try
+            {
+                CurrentUrl = NormalizeUrl(url);
+                CurrentHtmlHash = htmlHash;
+                MapHtmlBaseFolder(CurrentUrl);
+
+                if (webView21.CoreWebView2 != null)
+                {
+                    webView21.CoreWebView2.NavigateToString(html);
+                }
+                else
+                {
+                    _pendingHtml = html;
+                    _pendingUrl = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                WriteTraceSafe($"[WebView2] 内置HTML导航失败: {ex.Message}");
+                NavigateToUrl(url);
+            }
+        }
+
+        /// <summary>
+        /// 为内置 HTML 映射虚拟主机名，使代码里的
+        /// http://pptaddin.local/xxx.png 能访问 PPT 同目录资源。
+        /// </summary>
+        private void MapHtmlBaseFolder(string url)
+        {
+            try
+            {
+                var core = webView21.CoreWebView2;
+                if (core == null) return;
+
+                string folder = null;
+                if (!string.IsNullOrEmpty(url) && url.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                {
+                    folder = Path.GetDirectoryName(new Uri(url).LocalPath);
+                }
+                else
+                {
+                    try { folder = PowerPointAddIn.Globals.ThisAddIn.Application.ActivePresentation.Path; } catch { }
+                }
+                if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
+
+                core.SetVirtualHostNameToFolderMapping(
+                    "pptaddin.local", folder,
+                    Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
+                WriteTraceSafe($"[WebView2] 已映射内置HTML资源目录: {folder}");
+            }
+            catch (Exception ex)
+            {
+                // 旧版 WebView2 运行时不支持该 API 时仅影响相对资源，HTML 本体仍可显示。
+                WriteTraceSafe($"[WebView2] 资源目录映射跳过: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 把控制台/演讲者视图的控制指令以 JSON 消息发给网页。
+        /// 网页可监听 window.chrome.webview 的 message 事件，并实现
+        /// window.onPptAddinControl(evt) 做精确同步；未实现时使用内置回退行为。
+        /// </summary>
+        public void PostControlEvent(string command, int screenX, int screenY)
+        {
+            try
+            {
+                var core = webView21 == null ? null : webView21.CoreWebView2;
+                if (core == null || string.IsNullOrEmpty(command)) return;
+
+                int localX = -1, localY = -1;
+                WinRect rect;
+                if (GetWindowRect(Handle, out rect))
+                {
+                    localX = screenX - rect.Left;
+                    localY = screenY - rect.Top;
+                    if (localX < 0 || localY < 0 || localX > rect.Right - rect.Left || localY > rect.Bottom - rect.Top)
+                    {
+                        localX = -1;
+                        localY = -1;
+                    }
+                }
+
+                // command 来自白名单控制命令，这里仍做一次字符清理，避免破坏 JSON。
+                string safeCommand = new string(command.Where(ch => char.IsLetterOrDigit(ch)).ToArray()).ToLowerInvariant();
+                string json = string.Format(
+                    "{{\"type\":\"pptaddin-control\",\"command\":\"{0}\",\"screenX\":{1},\"screenY\":{2},\"localX\":{3},\"localY\":{4}}}",
+                    safeCommand, screenX, screenY, localX, localY);
+                core.PostWebMessageAsJson(json);
+            }
+            catch (Exception ex)
+            {
+                WriteTraceSafe($"[WebView2] 控制消息发送失败: {ex.Message}");
+            }
+        }
+
         public void NavigateToUrl(string url)
         {
             try
             {
                 url = NormalizeUrl(url);
                 CurrentUrl = url;
+                CurrentHtmlHash = null;
+                _pendingHtml = null;
                 if (webView21.CoreWebView2 != null)
                 {
                     webView21.Source = new Uri(url);
@@ -140,13 +268,18 @@ namespace PowerPointAddIn
 
         public void AddWebView(string url, int width, int height)
         {
+            AddWebViewContent(url, null, null, width, height);
+        }
+
+        /// <summary>首次创建覆盖层时显示内容（网址或内置 HTML）。</summary>
+        public void AddWebViewContent(string url, string html, string htmlHash, int width, int height)
+        {
             try
             {
                 url = NormalizeUrl(url);
-                CurrentUrl = url;
 
                 // 本地文件：记录文件与同目录资源是否存在，便于诊断“资源加载失败”
-                if (url.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrEmpty(url) && url.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
                 {
                     try
                     {
@@ -156,7 +289,6 @@ namespace PowerPointAddIn
                         if (File.Exists(local))
                         {
                             WriteTraceSafe($"[添加网页] 文件大小={new FileInfo(local).Length} 字节");
-                            // 列出同目录文件，用于确认 css/js/图片 是否随 HTML 一起存在
                             try
                             {
                                 var siblings = Directory.GetFiles(dir).Take(30).Select(Path.GetFileName);
@@ -164,27 +296,19 @@ namespace PowerPointAddIn
                             }
                             catch { }
                         }
-                        else
-                        {
-                            WriteTraceSafe($"[添加网页] 目录={dir} 目录存在={Directory.Exists(dir)}");
-                        }
                     }
                     catch { }
+                }
+                else if (!string.IsNullOrEmpty(html))
+                {
+                    WriteTraceSafe($"[添加网页] 内置HTML {html.Length}字符 基准地址={url}");
                 }
                 else
                 {
                     WriteTraceSafe($"[添加网页] 远程地址={url}");
                 }
 
-                if (webView21.CoreWebView2 != null)
-                {
-                    webView21.Source = new Uri(url);
-                }
-                else
-                {
-                    // 初始化尚未完成：记录待导航地址，InitializeAsync 完成后会补导航
-                    _pendingUrl = url;
-                }
+                NavigateToContent(url, html, htmlHash);
 
                 webView21.Width = width;
                 webView21.Height = height;
@@ -524,10 +648,28 @@ namespace PowerPointAddIn
                     PowerPointAddIn.ThisAddIn.WriteTrace($"[诊断] CDP启用失败(仅影响诊断采集): {cdpEx.Message}");
                 }
 
+                // 注册控制桥（演讲者视图/大屏同步操控）
+                try
+                {
+                    await core.AddScriptToExecuteOnDocumentCreatedAsync(ControlBridgeScript);
+                    PowerPointAddIn.ThisAddIn.WriteTrace("[WebView2] 控制桥脚本已注册");
+                }
+                catch (Exception bridgeEx)
+                {
+                    PowerPointAddIn.ThisAddIn.WriteTrace($"[WebView2] 控制桥注册失败: {bridgeEx.Message}");
+                }
+
                 PowerPointAddIn.ThisAddIn.WriteTrace("[WebView2] 控件初始化完成(共享环境)");
 
                 // 若在初始化完成前就已经调用过 AddWebView/NavigateToUrl，此处补一次导航
-                if (!string.IsNullOrEmpty(_pendingUrl))
+                if (!string.IsNullOrEmpty(_pendingHtml))
+                {
+                    string html = _pendingHtml;
+                    _pendingHtml = null;
+                    PowerPointAddIn.ThisAddIn.WriteTrace($"[补导航] 内置HTML {html.Length}字符");
+                    core.NavigateToString(html);
+                }
+                else if (!string.IsNullOrEmpty(_pendingUrl))
                 {
                     string pending = NormalizeUrl(_pendingUrl);
                     _pendingUrl = null;
@@ -541,8 +683,37 @@ namespace PowerPointAddIn
             }
         }
 
-        // 初始化完成前待导航的 URL
+        // 初始化完成前待导航的 URL / HTML
         private string _pendingUrl;
+        private string _pendingHtml;
+
+        // 注入到每个网页的控制桥：网页可实现 onPptAddinControl 精确同步演讲者视图与放映大屏；
+        // 未实现时使用内置的 DOM 点击/方向键回退行为，保证“同步操控”开箱即用。
+        private const string ControlBridgeScript = @"
+(function () {
+    if (window.__pptaddinBridgeInstalled) return;
+    window.__pptaddinBridgeInstalled = true;
+    if (!window.chrome || !window.chrome.webview) return;
+    window.chrome.webview.addEventListener('message', function (e) {
+        var d = e.data;
+        if (!d || d.type !== 'pptaddin-control') return;
+        if (typeof window.onPptAddinControl === 'function') {
+            window.onPptAddinControl(d);
+            return;
+        }
+        var cmd = d.command;
+        if (cmd === 'click' && typeof d.localX === 'number' && d.localX >= 0) {
+            var el = document.elementFromPoint(d.localX, d.localY);
+            if (el && typeof el.click === 'function') { el.click(); return; }
+        }
+        var key = null;
+        if (cmd === 'next' || cmd === 'right') key = 'ArrowRight';
+        else if (cmd === 'prev' || cmd === 'left') key = 'ArrowLeft';
+        else if (cmd === 'first' || cmd === 'home') key = 'Home';
+        else if (cmd === 'last' || cmd === 'end') key = 'End';
+        if (key) document.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true }));
+    });
+})();";
 
         /// <summary>
         /// 记录资源加载失败（4xx/5xx），便于排查“资源加载失败”的具体 URL。
