@@ -2,7 +2,7 @@
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fyuwenhui2020%2FPPT-Addin.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fyuwenhui2020%2FPPT-Addin?ref=badge_shield)
 
 ### 致开发者
-> **本仓库现为全部功能的完整代码**：网页显示、Web 控制台（局域网翻页/点击/文字输入）、二维码、符号插入、多屏放映、PowerPoint 与 WPS 双支持，均在源码中实现，无删减、无占位。
+> **本仓库现为全部功能的完整代码**：网页显示、**占位符内置完整 HTML/CSS/JS 源码并可二次编辑**、Web 控制台（局域网翻页/点击/文字输入）、二维码、符号插入、多 DPI/多屏放映、演讲者视图同步操控、PowerPoint 与 WPS 双支持，均在源码中实现，无删减、无占位。
 
 编译环境：Visual Studio 2022，目标框架 **.NET Framework 4.6.2**（已由 4.8 下调，兼容更多老系统）。
 
@@ -34,6 +34,10 @@ web控制台（可局域网翻页，普通点击和简易输入）
 插入符号（支持聚焦到当前输入）
 
 多显示屏正确显示（不会放错显示屏啦）
+
+PPT 占位符内直接内置完整网页代码（HTML/CSS/JS 全文随 PPT 保存，可再次编辑网址与代码）
+
+演讲者视图与放映大屏同步显示、同步操控（控制指令广播到两个窗口的网页覆盖层）
 
 wps ppt和ms office powerpoint的支持
 
@@ -102,16 +106,53 @@ wps ppt和ms office powerpoint的支持
 - 发布者维护版本清单：把构建产物打包为 ZIP，计算其 SHA256，按 `update.json.template` 填写 `version` / `url` / `sha256` / `notes`，上传到 GitHub 仓库根目录即可。客户端读取失败（离线/网络错误）会静默跳过，不打扰用户，且每天最多自动检查一次。
 
 也可以手动更新：把新版文件复制到安装目录覆盖，或重新运行安装。
-### 使用-插入网页
-##### 插入在线网页
-把想要显示的网页链接直接复制进插件的网址输入框，然后点击“添加网页”
-##### 插入本地文件（绝对路径版）
-使用浏览器打开本地的html文件或者pdf文件
-此时地址栏显示的链接就可以粘贴到插件的网址输入框，然后点击“添加网页”
-“此为相对路径”右侧的选择文件也可以添加准确的文件路径，当然这只是添加路径而已
-##### 插入本地文件（相对路径版）
-只需在上一条的基础上，点击“此为相对路径”即可，
-然后点击“添加网页”，当然，记得把文件复制到与ppt同一目录
+### 使用 - 插入网页与内置 HTML
+
+##### 1. 新建“内置完整网页代码”的占位符（本次新增，推荐）
+1. 在功能区【PPT插件】中点击 **新建HTML占位符**，或在任务窗格点击 **新建内置HTML占位符**。
+2. 在编辑器里粘贴完整的 HTML / CSS / JavaScript 源码（不是片段，可以包含 `<!DOCTYPE html>`、`<style>`、`<script>`）。点击 **插入模板** 可快速得到最小可运行示例。
+3. 勾选 **优先显示内置网页代码**。网址可以留空；若代码里需要引用图片/CSS/JS 等外部资源，请填写基准网址（本地 PPT 目录也可），并用 `http://pptaddin.local/文件名` 引用同目录资源。
+4. 点击 **保存**。当前幻灯片会出现一个灰色矩形占位符，拖动/缩放它即可决定放映时网页显示的位置与大小。
+5. 保存 PPT。完整网页代码已内置在占位符里，随 PPT 文件一起保存；把 PPT 拷到别的电脑也能直接放映，不依赖外部 HTML 文件。
+
+> 内置代码优先于网址。只有取消勾选“优先显示内置网页代码”或清空代码时，才会回退到网址方式加载。
+
+##### 2. 编辑已有的网页占位符（本次新增）
+1. 在当前幻灯片上选中那个灰色占位符（若不选，插件会自动处理本页第一个网页占位符）。
+2. 点击功能区 **编辑网页代码**，或任务窗格 **编辑网页代码（网址/HTML全文）**。
+3. 编辑器会读出该占位符原有的网址和完整 HTML 源码。可直接修改网址、整段代码，或取消勾选以改回“仅网址”。
+4. 点 **保存** 后，网址与代码都会写回同一个占位符。若正在放映，覆盖层会立即重建，修改当场生效；否则下次进入放映生效。
+
+##### 3. 插入在线网页
+把网页链接复制进插件的网址输入框，点击 **添加网页**。
+
+##### 4. 插入本地 HTML / PDF（绝对路径）
+用浏览器打开本地文件，把地址栏的 `file:///` 链接粘贴到网址输入框，点击 **添加网页**；也可用“选择文件”按钮选取。
+
+##### 5. 插入本地文件（相对路径，随 PPT 整体移动）
+在上一条基础上勾选 **此为相对路径** 再点 **添加网页**，并确保网页文件与 PPT 放在同一目录。移动 PPT 时网页会按新目录自动定位。
+
+##### 6. 多 DPI、多显示器与演讲者视图（本次增强）
+- 放映时，插件会为**放映大屏**和**演讲者视图**各创建一个网页覆盖层，二者显示同一份内容，跟随各自窗口翻页。
+- 窗口不再按“第 1 个/第 2 个”硬编码判断，而是按客户区面积识别：最大的作为观众大屏，其次作为演讲者视图，避免 WPS/PowerPoint 窗口顺序不同导致网页跑到错误屏幕。
+- 坐标使用 Win32 物理像素，不叠加人工 DPI 缩放；覆盖层被限制在 Windows 虚拟桌面范围内，跨不同缩放比例的副屏也不会跑飞或消失。
+- Web 控制台的翻页、点击、开始/结束放映指令会**广播到两个窗口的网页覆盖层**，实现演讲者视图与真实放映大屏同步操控。若点击坐标落在网页覆盖层内，只发送网页语义点击，避免同时触发 PowerPoint 翻页。
+
+##### 7. 网页端接收同步控制（开发者可用）
+插件通过 WebView2 的 `PostWebMessageAsJson` 向网页发送如下消息：
+
+```json
+{
+  "type": "pptaddin-control",
+  "command": "click",
+  "screenX": 1920,
+  "screenY": 540,
+  "localX": 320,
+  "localY": 180
+}
+```
+
+网页内监听 `window.chrome.webview` 的 `message` 事件，并实现 `window.onPptAddinControl(evt)`，即可精确同步两边网页的动画、播放器、白板笔迹等状态。未实现时，插件使用内置回退：`click` 会对 `localX/localY` 处的元素调用 `click()`，`next/prev/first/last` 会派发对应方向键事件。
 
 ### 本版本改进说明
 - **目标框架从 .NET Framework 4.8 下调为 4.6.2**，依赖包（WebView2 / Newtonsoft.Json / QRCoder）均提供兼容的程序集。
@@ -122,6 +163,58 @@ wps ppt和ms office powerpoint的支持
 - **安装管理工具**：新增 net462 WinForms 程序 `SetupManager.exe`，集成安装/卸载/修复、UAC 提权、安装目录可选、注册表写入（PowerPoint + WPS）、Web 控制台端口初始化、A/B 无干扰更新与一键回滚，并提供中英双语（识别系统语言）。
 - **插件双语**：Ribbon、任务窗格标题与 Web 控制台文案支持中英双语，与安装管理工具共用语言偏好。
 - **Win7 兼容**：针对 WebView2 在旧系统上 109 版本上限做自动检测与提示。
+- **占位符内置完整网页代码**：HTML/CSS/JS 全文经 GZip + 大写 Base32 分片保存在形状 Tag 中，避开 PowerPoint 将 Tag 值转为大写导致的破坏；随 PPT 保存、可再次编辑，并保留 URL 回退。
+- **直接新建 / 编辑入口**：功能区与任务窗格均可「新建HTML占位符」「编辑网页代码」，支持修改网址与完整代码并保存。
+- **WebView2 内联渲染**：使用 `NavigateToString` 渲染内置 HTML，按内容指纹判断是否重载，避免反复导航白屏；`http://pptaddin.local/` 映射到 PPT 目录以加载相对资源。
+- **多屏与演讲者视图**：按窗口面积识别大屏/演讲者视图，虚拟桌面范围裁剪，控制指令广播到所有覆盖层，网页可通过 `window.onPptAddinControl` 做精确同步。
+
+### 开发者二次开发指南
+
+#### 代码结构与落点
+| 文件 | 职责 |
+|---|---|
+| `PlaceholderHtmlStore.cs` | 占位符 Tag 的读写：URL 大小写安全编码、HTML 压缩/编码/分片/校验。 |
+| `WebViewCodeEditorForm.cs` | 网址 + 完整 HTML 双语编辑器（纯代码界面，无 Designer/resx）。 |
+| `WebBrowserForm.cs` | WebView2 覆盖层：URL / 内置 HTML 渲染、资源目录映射、控制桥注入、语义消息发送。 |
+| `ThisAddIn.cs` | 占位符创建/编辑、放映窗口识别、覆盖层定位、向所有覆盖层广播控制。 |
+| `WebControl.cs` | 局域网控制台：HTTP/WebSocket 命令解析、STA 封送、广播入口注册。 |
+| `Ribbon1.xml` / `Ribbon1.cs` | 功能区按钮与双语标签回调。 |
+
+#### 占位符存储格式（形状 Tag）
+| Tag 名称 | 含义 |
+|---|---|
+| `WEBVIEWURL` | 兼容旧版的原始网址。 |
+| `WEBVIEWURLB32` | 新版网址的 Base32 编码，避免大写转换破坏路径大小写。 |
+| `WEBVIEWHTMLVER` | 内置 HTML 版本，当前为 `1`。 |
+| `WEBVIEWHTMLCHUNKS` | HTML 分片数量。 |
+| `WEBVIEWHTMLSHA` | HTML 原文 SHA256（大写十六进制），读取时校验。 |
+| `WEBVIEWHTML_0001` … | 压缩并 Base32 编码后的 HTML 分片，每片最多 180 字符。 |
+
+读取/写入都应通过 `PlaceholderHtmlStore.ReadHtml` / `WriteHtml` / `GetUrl` / `SetUrl`，不要直接操作 Tag，否则会破坏编码约定。
+
+#### 网页端同步控制协议
+消息由 `WebBrowserForm.PostControlEvent` 发出，字段见上文示例。`command` 白名单：`start`、`stop`、`next`、`prev`、`first`、`last`、`click`。网页中推荐这样接入：
+
+```html
+<script>
+window.onPptAddinControl = function (evt) {
+  if (evt.command === 'next') player.playNext();
+  if (evt.command === 'click') highlight(evt.localX, evt.localY);
+};
+</script>
+```
+
+#### 扩展一个新控制命令
+1. 在 `WebControl.HandlePostCommand` 的 `switch` 中增加命令，并调用 `BroadcastOverlayCommand("你的命令")`。
+2. 在 `WebBrowserForm.PostControlEvent` 所发 JSON 中保持同一 `command` 字符串（内部会做字母数字清理）。
+3. 在 `ControlBridgeScript` 中增加网页端回退行为，并更新 README 协议表。
+4. 在 `ThisAddIn.BroadcastControlToOverlays` 中无需改动（会自动覆盖大屏与演讲者视图）。
+
+#### 调试与验证
+- 构建：双击 `build.bat`（默认 Release），同时产出插件和 SetupManager；产物在 `tmp\build\<配置>`。
+- 诊断日志：`%LOCALAPPDATA%\PPT-Addin\webview.log`，记录 WebView2 初始化、导航、资源失败、JS 异常、控制桥与定位 DPI。
+- 版本确认：修改核心逻辑后请递增 `ThisAddIn.BuildMarker`，首次加载会弹出版本提示，便于确认 PowerPoint 加载的是新 DLL。
+- 回滚点：`3d9e825`（存储与编辑器）、`eccc7b3`（内联渲染）、`92a2719`（多屏与控制广播）、`b8e6cc7`（直接新建入口）均为独立提交，可用 `git revert` 精确回退。
 
 ### 免责声明
 本产品使用MIT开源协议，承诺**永远免费和无广告，以最精简的形式出现在大家眼中**

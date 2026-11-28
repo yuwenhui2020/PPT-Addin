@@ -754,7 +754,7 @@ namespace PowerPointAddIn
         /// <summary>
         /// 代码版标记。每次改动相对路径逻辑请递增，用于确认 PowerPoint 加载的是最新 DLL。
         /// </summary>
-        private const string BuildMarker = "RELATIVE-FIX-v6-IPV4";
+        private const string BuildMarker = "INLINE-HTML-v1";
 
         /// <summary>
         /// 诊断日志：记录 WebView2 环境、导航、资源加载、进程崩溃、JS 控制台错误等，
