@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using Microsoft.Win32;
@@ -28,9 +29,34 @@ namespace PPTAddinSetup
 
         internal class WebView2Info
         {
+            // —— 系统 Evergreen 运行时 ——
             public bool Installed;
             public Version Version;
             public string VersionText;
+            public string Source;          // "Evergreen" / "None"
+            public string Architecture;    // x86 / x64 / arm64（从注册表路径推断）
+            public string InstallPath;     // 运行时安装路径（注册表 location，如有）
+
+            // —— 随包携带的固定版本（便携版）——
+            public bool PortableInstalled;
+            public Version PortableVersion;
+            public string PortableVersionText;
+            public string PortableDir;     // 含 msedgewebview2.exe 的目录
+
+            /// <summary>有效运行时：优先便携固定版，其次系统 Evergreen。</summary>
+            public Version EffectiveVersion { get { return PortableInstalled ? PortableVersion : Version; } }
+            public string EffectiveVersionText { get { return PortableInstalled ? PortableVersionText : VersionText; } }
+            public string EffectiveSource { get { return PortableInstalled ? "Fixed(portable)" : (Installed ? "Evergreen" : "None"); } }
+            public bool HasAny { get { return Installed || PortableInstalled; } }
+        }
+
+        /// <summary>建议动作码，供 UI 显示与安装控制使用。</summary>
+        internal static class WebView2Action
+        {
+            public const string Ok = "ok";
+            public const string InstallEvergreen = "install-evergreen";
+            public const string InstallFixed109 = "install-fixed109";
+            public const string ReplaceLegacyEvergreen = "replace-legacy-evergreen";
         }
 
         /// <summary>判定操作系统。Environment.OSVersion 在低版本上即真实内核版本。</summary>
@@ -45,16 +71,34 @@ namespace PPTAddinSetup
         }
 
         /// <summary>
-        /// WebView2 是否兼容当前系统。
-        /// 规则：未安装 → 不兼容（需安装）；
+        /// WebView2 是否兼容当前系统。优先采用便携固定版；没有时用系统 Evergreen。
+        /// 规则：无可用运行时 → 不兼容（需安装）；
         ///       旧系统(Win7/8/8.1) 且主版本 &gt; 109 → 不兼容（Evergreen 升过头，需回退到 109 固定版）；
         ///       Win10+ → 任意已安装版本均兼容。
         /// </summary>
         public static bool IsWebView2Compatible(OsInfo os, WebView2Info wv)
         {
-            if (os == null || wv == null || !wv.Installed || wv.Version == null) return false;
-            if (os.IsLegacy) return wv.Version.Major <= WebView2MaxLegacyBuild;
+            if (os == null || wv == null) return false;
+            var v = wv.EffectiveVersion;
+            if (v == null) return false;
+            if (os.IsLegacy) return v.Major <= WebView2MaxLegacyBuild;
             return true;
+        }
+
+        /// <summary>
+        /// 给出 WebView2 的处理建议动作码。便携版存在时优先信任便携版（确定性、不写注册表）。
+        /// </summary>
+        public static string GetWebView2Action(OsInfo os, WebView2Info wv)
+        {
+            if (os == null || wv == null) return WebView2Action.InstallEvergreen;
+            if (wv.PortableInstalled && wv.PortableVersion != null)
+                return (os.IsLegacy && wv.PortableVersion.Major > WebView2MaxLegacyBuild)
+                    ? WebView2Action.InstallFixed109 : WebView2Action.Ok;
+            if (!wv.Installed || wv.Version == null)
+                return os.IsLegacy ? WebView2Action.InstallFixed109 : WebView2Action.InstallEvergreen;
+            if (os.IsLegacy && wv.Version.Major > WebView2MaxLegacyBuild)
+                return WebView2Action.ReplaceLegacyEvergreen;
+            return WebView2Action.Ok;
         }
 
         /// <summary>从注册表读取 WebView2 Evergreen 运行时版本（HKLM 32/64 + HKCU）。</summary>
@@ -76,7 +120,12 @@ namespace PPTAddinSetup
                     {
                         var pv = key != null ? key.GetValue("pv") as string : null;
                         var parsed = ParseVersion(pv);
-                        if (parsed != null && (best == null || parsed > best)) best = parsed;
+                        if (parsed != null && (best == null || parsed > best))
+                        {
+                            best = parsed;
+                            result.Architecture = path.IndexOf("WOW6432Node", StringComparison.OrdinalIgnoreCase) >= 0 ? "x86" : "x64";
+                            result.InstallPath = key.GetValue("location") as string;
+                        }
                     }
                 }
                 // 每用户安装
@@ -84,7 +133,12 @@ namespace PPTAddinSetup
                 {
                     var pv = key != null ? key.GetValue("pv") as string : null;
                     var parsed = ParseVersion(pv);
-                    if (parsed != null && (best == null || parsed > best)) best = parsed;
+                    if (parsed != null && (best == null || parsed > best))
+                    {
+                        best = parsed;
+                        result.Architecture = "per-user";
+                        result.InstallPath = key.GetValue("location") as string;
+                    }
                 }
             }
             catch
@@ -96,8 +150,72 @@ namespace PPTAddinSetup
                 result.Installed = true;
                 result.Version = best;
                 result.VersionText = best.ToString();
+                result.Source = "Evergreen";
+            }
+            else
+            {
+                result.Source = "None";
             }
             return result;
+        }
+
+        /// <summary>
+        /// 完整检测：系统 Evergreen + 随包携带的固定版本运行时。
+        /// 便携目录按优先级扫描：安装目录 → 各槽 → 源目录（构建产物）。
+        /// 固定版本不写注册表，只能通过目录中的 msedgewebview2.exe 文件版本识别。
+        /// </summary>
+        public static WebView2Info DetectWebView2Full(string sourceDir, string installDir)
+        {
+            var info = DetectWebView2();
+            var roots = new List<string>();
+            if (!string.IsNullOrEmpty(installDir))
+            {
+                roots.Add(Path.Combine(installDir, "WebView2Runtime"));
+                roots.Add(Path.Combine(installDir, "slots", "A", "WebView2Runtime"));
+                roots.Add(Path.Combine(installDir, "slots", "B", "WebView2Runtime"));
+            }
+            if (!string.IsNullOrEmpty(sourceDir))
+                roots.Add(Path.Combine(sourceDir, "WebView2Runtime"));
+
+            foreach (var root in roots)
+            {
+                string foundDir;
+                Version foundVer;
+                if (TryDetectPortableAt(root, out foundDir, out foundVer))
+                {
+                    info.PortableInstalled = true;
+                    info.PortableDir = foundDir;
+                    info.PortableVersion = foundVer;
+                    info.PortableVersionText = foundVer.ToString();
+                    break;
+                }
+            }
+            return info;
+        }
+
+        private static bool TryDetectPortableAt(string root, out string foundDir, out Version foundVer)
+        {
+            foundDir = null;
+            foundVer = null;
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return false;
+            var candidates = new List<string> { root };
+            try { candidates.AddRange(Directory.GetDirectories(root)); } catch { }
+            foreach (var dir in candidates)
+            {
+                var exe = Path.Combine(dir, "msedgewebview2.exe");
+                if (!File.Exists(exe)) continue;
+                try
+                {
+                    var fvi = FileVersionInfo.GetVersionInfo(exe);
+                    var parsed = ParseVersion(fvi.FileVersion ?? fvi.ProductVersion);
+                    if (parsed == null) continue;
+                    foundDir = dir;
+                    foundVer = parsed;
+                    return true;
+                }
+                catch { }
+            }
+            return false;
         }
 
         /// <summary>.NET Framework 4.6.2（Release=394802）及以上是否已安装。</summary>
