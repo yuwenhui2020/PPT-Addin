@@ -206,6 +206,95 @@ namespace PPTAddinSetup
             return false;
         }
 
+        /// <summary>
+        /// 下载并安装 WebView2 运行时。mode="portable" 时把固定版本 CAB 解包到 WebView2Runtime 目录
+        /// （随插件部署，无需系统安装）；mode="system" 时下载 Evergreen 引导程序并静默安装。
+        /// 返回是否成功；进度与日志通过回调反馈给 UI。
+        /// </summary>
+        public bool InstallWebView2(string mode, string url, string sha256,
+            UpProgress progress, Action<DownloadReport> downloadProgress,
+            Func<ManagedDownloader> downloaderFactory, out string error)
+        {
+            error = null;
+            var os = RuntimeChecks.GetOsInfo();
+            var isPortable = string.Equals(mode, "portable", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                if (isPortable)
+                {
+                    // 便携版：下载 CAB → expand → 放入安装目录与各槽的 WebView2Runtime
+                    var cacheDir = Path.Combine(_installDir, "cache");
+                    Directory.CreateDirectory(cacheDir);
+                    var cab = Path.Combine(cacheDir, "WebView2FixedRuntime.cab");
+                    progress(10, L10n.T("下载固定版本运行时...", "Downloading fixed-version runtime..."));
+                    var dl = downloaderFactory();
+                    if (File.Exists(url))
+                    {
+                        // 本地 CAB：直接复制，不走 HTTP 下载
+                        File.Copy(url, cab, true);
+                        if (downloadProgress != null)
+                            downloadProgress(new DownloadReport { Percent = 100, BytesReceived = new FileInfo(cab).Length, TotalBytes = new FileInfo(cab).Length, Phase = L10n.T("已使用本地 CAB", "Using local CAB") });
+                    }
+                    else if (!dl.Download(url, cab, sha256, downloadProgress))
+                    {
+                        error = L10n.T("固定版本运行时下载未完成。", "Fixed-version runtime download did not complete.");
+                        return false;
+                    }
+                    progress(70, L10n.T("解包固定版本运行时...", "Expanding fixed-version runtime..."));
+                    var runtimeRoot = Path.Combine(_installDir, "WebView2Runtime");
+                    ManagedDownloader.ExpandRuntimeCab(cab, runtimeRoot);
+                    // 同步到两个槽，保证 A/B 更新后仍可用
+                    foreach (var slot in new[] { "A", "B" })
+                    {
+                        var slotRuntime = Path.Combine(_slots.SlotPath(slot), "WebView2Runtime");
+                        if (!Directory.Exists(slotRuntime)) Directory.CreateDirectory(slotRuntime);
+                        Updater.CopyDirectoryRecursive(runtimeRoot, slotRuntime, null);
+                    }
+                    var ver = RuntimeChecks.DetectWebView2Full(_sourceDir, _installDir).PortableVersionText;
+                    progress(100, L10n.T("便携运行时已部署：", "Portable runtime deployed: ") + ver);
+                    LogLine(L10n.T("便携 WebView2 运行时已部署到 ", "Portable WebView2 runtime deployed to ") + runtimeRoot);
+                    try { File.Delete(cab); } catch { }
+                    return true;
+                }
+                else
+                {
+                    // 系统版：下载 Evergreen 引导程序 → 静默安装
+                    var runtimeDir = Path.Combine(_sourceDir, "runtime");
+                    if (!Directory.Exists(runtimeDir)) Directory.CreateDirectory(runtimeDir);
+                    var exe = Path.Combine(runtimeDir, "MicrosoftEdgeWebview2Setup.exe");
+                    progress(10, L10n.T("下载 WebView2 引导程序...", "Downloading WebView2 bootstrapper..."));
+                    var dl = downloaderFactory();
+                    if (!dl.Download(url, exe, sha256, downloadProgress))
+                    {
+                        error = L10n.T("WebView2 引导程序下载未完成。", "WebView2 bootstrapper download did not complete.");
+                        return false;
+                    }
+                    progress(70, L10n.T("静默安装 WebView2...", "Silently installing WebView2..."));
+                    TrySilentInstall(exe, "/silent /install");
+                    var after = RuntimeChecks.DetectWebView2();
+                    if (!after.Installed)
+                    {
+                        error = L10n.T("安装后未检测到 WebView2 运行时。", "WebView2 runtime not detected after installation.");
+                        return false;
+                    }
+                    if (os.IsLegacy && after.Version.Major > RuntimeChecks.WebView2MaxLegacyBuild)
+                    {
+                        error = L10n.T("旧系统上 Evergreen 版本超过 109，请改用便携固定版。", "Evergreen version exceeds 109 on legacy OS; use portable fixed version instead.");
+                        return false;
+                    }
+                    progress(100, L10n.T("WebView2 已安装：", "WebView2 installed: ") + after.VersionText);
+                    LogLine(L10n.T("系统 WebView2 运行时已安装：", "System WebView2 runtime installed: ") + after.VersionText);
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                LogLine(L10n.T("WebView2 安装失败：", "WebView2 install failed: ") + ex.Message);
+                return false;
+            }
+        }
+
         private void TrySilentInstall(string exe, string args)
         {
             if (!File.Exists(exe))

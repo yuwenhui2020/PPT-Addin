@@ -19,11 +19,15 @@ namespace PPTAddinSetup
         private bool _busy;
 
         private Label _lblTitle, _lblInstallDir, _lblEnv, _lblStatus, _lblVersion, _lblLang;
-        private TextBox _txtInstallDir, _txtLog;
+        private Label _lblWvTitle, _lblWvSpeed, _lblWvMode, _lblWvUrl, _lblWvHint;
+        private TextBox _txtInstallDir, _txtLog, _txtWvUrl;
         private Button _btnBrowse, _btnInstall, _btnRepair, _btnUninstall, _btnUpdate, _btnRollback, _btnLang, _btnCheck;
+        private Button _btnWvDetect, _btnWvInstall, _btnWvPause, _btnWvResume, _btnWvCancel, _btnWvBrowseCab;
         private CheckBox _chkRemoveFiles;
-        private ComboBox _cmbLang;
-        private ProgressBar _progress;
+        private ComboBox _cmbLang, _cmbWvMode;
+        private ProgressBar _progress, _wvProgress;
+        private ManagedDownloader _downloader;
+        private bool _wvBusy;
 
         public MainForm(string sourceDir, string installDir, string[] args)
         {
@@ -42,7 +46,7 @@ namespace PPTAddinSetup
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
-            this.ClientSize = new Size(760, 620);
+            this.ClientSize = new Size(760, 870);
             this.Font = new Font("Segoe UI", 9F);
             this.BackColor = Color.FromArgb(245, 246, 248);
 
@@ -101,10 +105,55 @@ namespace PPTAddinSetup
             _progress = new ProgressBar { Left = 20, Top = 344, Width = 720, Height = 18, Style = ProgressBarStyle.Continuous };
             this.Controls.Add(_progress);
 
-            _txtLog = new TextBox { Left = 20, Top = 375, Width = 720, Height = 200, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Consolas", 9F) };
+            // ——— WebView2 管理与安装控制 ———
+            _lblWvTitle = new Label { Left = 20, Top = 375, Width = 720, Height = 22, Font = new Font("Segoe UI", 11F, FontStyle.Bold), ForeColor = Color.FromArgb(32, 48, 72) };
+            this.Controls.Add(_lblWvTitle);
+
+            _lblWvMode = new Label { Left = 20, Top = 402, Width = 110, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
+            _cmbWvMode = new ComboBox { Left = 130, Top = 399, Width = 250, Height = 24, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbWvMode.Items.Add("system");
+            _cmbWvMode.Items.Add("portable");
+            _cmbWvMode.SelectedIndex = 0;
+            _cmbWvMode.SelectedIndexChanged += (s, e) => { ApplyLanguage(); UpdateWvUrlHint(); };
+            this.Controls.Add(_lblWvMode);
+            this.Controls.Add(_cmbWvMode);
+
+            _lblWvUrl = new Label { Left = 20, Top = 430, Width = 110, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
+            _txtWvUrl = new TextBox { Left = 130, Top = 427, Width = 500, Height = 24 };
+            _btnWvBrowseCab = new Button { Left = 640, Top = 426, Width = 100, Height = 26 };
+            _btnWvBrowseCab.Click += BtnWvBrowseCab_Click;
+            this.Controls.Add(_lblWvUrl);
+            this.Controls.Add(_txtWvUrl);
+            this.Controls.Add(_btnWvBrowseCab);
+
+            _lblWvHint = new Label { Left = 20, Top = 456, Width = 720, Height = 30, ForeColor = Color.FromArgb(100, 100, 100), Font = new Font("Segoe UI", 8F) };
+            this.Controls.Add(_lblWvHint);
+
+            _btnWvDetect = new Button { Left = 20, Top = 490, Width = 110, Height = 28 };
+            _btnWvDetect.Click += (s, e) => RefreshEnvironment();
+            _btnWvInstall = new Button { Left = 140, Top = 490, Width = 130, Height = 28 };
+            _btnWvInstall.Click += BtnWvInstall_Click;
+            _btnWvPause = new Button { Left = 282, Top = 490, Width = 90, Height = 28 };
+            _btnWvPause.Click += (s, e) => { if (_downloader != null) _downloader.Pause(); UpdateWvButtons(); };
+            _btnWvResume = new Button { Left = 382, Top = 490, Width = 90, Height = 28 };
+            _btnWvResume.Click += (s, e) => { if (_downloader != null) _downloader.Resume(); UpdateWvButtons(); };
+            _btnWvCancel = new Button { Left = 482, Top = 490, Width = 90, Height = 28 };
+            _btnWvCancel.Click += (s, e) => { if (_downloader != null) _downloader.Cancel(); UpdateWvButtons(); };
+            this.Controls.Add(_btnWvDetect);
+            this.Controls.Add(_btnWvInstall);
+            this.Controls.Add(_btnWvPause);
+            this.Controls.Add(_btnWvResume);
+            this.Controls.Add(_btnWvCancel);
+
+            _wvProgress = new ProgressBar { Left = 20, Top = 526, Width = 720, Height = 14, Style = ProgressBarStyle.Continuous };
+            this.Controls.Add(_wvProgress);
+            _lblWvSpeed = new Label { Left = 20, Top = 544, Width = 720, Height = 22, ForeColor = Color.FromArgb(50, 100, 140) };
+            this.Controls.Add(_lblWvSpeed);
+
+            _txtLog = new TextBox { Left = 20, Top = 575, Width = 720, Height = 240, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Consolas", 9F) };
             this.Controls.Add(_txtLog);
 
-            _lblStatus = new Label { Left = 20, Top = 585, Width = 720, Height = 24, ForeColor = Color.FromArgb(50, 120, 60) };
+            _lblStatus = new Label { Left = 20, Top = 825, Width = 720, Height = 24, ForeColor = Color.FromArgb(50, 120, 60) };
             this.Controls.Add(_lblStatus);
         }
 
@@ -131,12 +180,50 @@ namespace PPTAddinSetup
             _chkRemoveFiles.Text = L10n.T("卸载时删除安装目录", "Delete install folder on uninstall");
             this.Text = L10n.T("PPT 插件安装管理工具（管理员）", "PPT Add-in Setup Manager (Administrator)");
             _lblStatus.Text = L10n.T("就绪。", "Ready.");
+            // WebView2 管理面板
+            _lblWvTitle.Text = L10n.T("WebView2 运行时管理", "WebView2 Runtime Management");
+            _lblWvMode.Text = L10n.T("安装方式：", "Install mode:");
+            _cmbWvMode.Items[0] = L10n.T("系统安装（Evergreen，自动更新）", "System (Evergreen, auto-update)");
+            _cmbWvMode.Items[1] = L10n.T("便携内置（固定版，随插件部署）", "Portable (fixed version, deployed with add-in)");
+            _lblWvUrl.Text = L10n.T("下载地址：", "Download URL:");
+            _btnWvBrowseCab.Text = L10n.T("选择本地CAB", "Pick local CAB");
+            _btnWvDetect.Text = L10n.T("刷新检测", "Re-detect");
+            _btnWvInstall.Text = L10n.T("下载并安装", "Download & install");
+            _btnWvPause.Text = L10n.T("暂停", "Pause");
+            _btnWvResume.Text = L10n.T("继续", "Resume");
+            _btnWvCancel.Text = L10n.T("取消", "Cancel");
+            UpdateWvUrlHint();
+        }
+
+        private void UpdateWvUrlHint()
+        {
+            if (_lblWvHint == null) return;
+            _lblWvHint.Text = _cmbWvMode.SelectedIndex == 1
+                ? L10n.T("便携版：填写 Microsoft Update Catalog 的固定版 CAB 下载地址，或点“选择本地CAB”。Win7/8/8.1 必须用 109.0.1518.78 固定版。",
+                         "Portable: paste a fixed-version CAB URL from Microsoft Update Catalog, or pick a local CAB. Win7/8/8.1 require fixed version 109.0.1518.78.")
+                : L10n.T("系统版：默认使用微软官方 Evergreen 引导程序在线安装；也可粘贴其它 bootstrapper 地址。",
+                         "System: uses the official Microsoft Evergreen bootstrapper by default; you may paste another bootstrapper URL.");
+        }
+
+        private static readonly string DefaultBootstraperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+        private void BtnWvBrowseCab_Click(object sender, EventArgs e)
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Filter = L10n.T("WebView2 CAB 包 (*.cab)|*.cab|所有文件 (*.*)|*.*", "WebView2 CAB (*.cab)|*.cab|All files (*.*)|*.*");
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _txtWvUrl.Text = dlg.FileName; // 本地文件：DownloadManager 会识别 file:// 之外的本地路径
+                    _cmbWvMode.SelectedIndex = 1;
+                }
+            }
         }
 
         private void RefreshEnvironment()
         {
             var os = RuntimeChecks.GetOsInfo();
-            var wv = RuntimeChecks.DetectWebView2();
+            var wv = RuntimeChecks.DetectWebView2Full(_sourceDir, _installDir);
             var compatible = RuntimeChecks.IsWebView2Compatible(os, wv);
             var net = RuntimeChecks.IsNetFx462Installed();
             var office = RuntimeChecks.IsOfficeInstalled();
@@ -149,7 +236,9 @@ namespace PPTAddinSetup
             {
                 L10n.T("系统：", "OS: ") + os.Display,
                 L10n.T(".NET Framework 4.6.2：", ".NET Framework 4.6.2: ") + (net ? L10n.T("已安装", "installed") : L10n.T("未安装", "missing")),
-                L10n.T("WebView2：", "WebView2: ") + (wv.Installed ? wv.VersionText : L10n.T("未安装", "missing")) + (compatible ? "" : "  [" + L10n.T("不兼容，需处理", "incompatible, action needed") + "]"),
+                L10n.T("WebView2（系统）：", "WebView2 (system): ") + (wv.Installed ? wv.VersionText + " (" + wv.Architecture + ")" : L10n.T("未安装", "missing")),
+                L10n.T("WebView2（便携）：", "WebView2 (portable): ") + (wv.PortableInstalled ? wv.PortableVersionText + "  " + wv.PortableDir : L10n.T("未部署", "not deployed")) +
+                    "    " + L10n.T("有效运行时：", "Effective: ") + wv.EffectiveVersionText + (compatible ? "  [OK]" : "  [" + L10n.T("不兼容", "incompatible") + "]"),
                 L10n.T("Office：", "Office: ") + (office ? L10n.T("已检测到", "detected") : L10n.T("未检测到", "not detected")) +
                     "    " + L10n.T("WPS：", "WPS: ") + (wps ? L10n.T("已检测到", "detected") : L10n.T("未检测到", "not detected"))
             };
@@ -311,6 +400,86 @@ namespace PPTAddinSetup
                 SetBusy(false, L10n.T("回滚失败：", "Rollback failed: ") + ex.Message);
             }
             RefreshEnvironment();
+        }
+
+        private void UpdateWvButtons()
+        {
+            if (_btnWvPause == null) return;
+            var state = _downloader == null ? DownloadState.Idle : _downloader.State;
+            _btnWvPause.Enabled = _wvBusy && state == DownloadState.Downloading;
+            _btnWvResume.Enabled = _wvBusy && state == DownloadState.Paused;
+            _btnWvCancel.Enabled = _wvBusy && (state == DownloadState.Downloading || state == DownloadState.Paused);
+            _btnWvInstall.Enabled = !_wvBusy;
+        }
+
+        private void WvProgress(DownloadReport r)
+        {
+            if (_wvProgress.InvokeRequired)
+            {
+                _wvProgress.Invoke(new Action(() => WvProgress(r)));
+                return;
+            }
+            _wvProgress.Value = Math.Max(0, Math.Min(100, r.Percent));
+            _lblWvSpeed.Text = string.IsNullOrEmpty(r.Phase)
+                ? r.Percent + "%  " + ManagedDownloader.FormatSize(r.BytesReceived) + " / " + ManagedDownloader.FormatSize(r.TotalBytes) + "  " + ManagedDownloader.FormatSpeed(r.SpeedBytesPerSecond)
+                : r.Phase + (r.BytesReceived > 0 ? "  " + ManagedDownloader.FormatSize(r.BytesReceived) + "  " + ManagedDownloader.FormatSpeed(r.SpeedBytesPerSecond) : "");
+            if (!string.IsNullOrEmpty(r.Phase)) AppendLog(r.Phase);
+            UpdateWvButtons();
+        }
+
+        private async void BtnWvInstall_Click(object sender, EventArgs e)
+        {
+            if (_wvBusy) return;
+            _installDir = _txtInstallDir.Text.Trim();
+            var mode = _cmbWvMode.SelectedIndex == 1 ? "portable" : "system";
+            var url = _txtWvUrl.Text.Trim();
+            if (string.IsNullOrEmpty(url))
+            {
+                if (mode == "system") url = DefaultBootstraperUrl;
+                else
+                {
+                    MessageBox.Show(L10n.T("便携模式需要填写固定版本 CAB 的下载地址或选择本地 CAB 文件。",
+                                           "Portable mode requires a fixed-version CAB URL or a locally picked CAB file."),
+                        L10n.T("缺少下载地址", "Missing download URL"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+            var os = RuntimeChecks.GetOsInfo();
+            if (os.IsLegacy && mode == "system")
+            {
+                var ask = MessageBox.Show(L10n.T("检测到旧系统（Win7/8/8.1）：WebView2 最高只支持 109，Evergreen 自动更新会升到不兼容版本。建议改用“便携内置”固定版。是否仍要继续系统安装？",
+                                                  "Legacy OS detected (Win7/8/8.1): WebView2 is supported only up to 109; Evergreen auto-update will break. Portable fixed version is recommended. Continue with system install anyway?"),
+                    L10n.T("兼容性提示", "Compatibility warning"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (ask != DialogResult.Yes) return;
+            }
+
+            _wvBusy = true;
+            UpdateWvButtons();
+            _txtLog.Clear();
+            _wvProgress.Value = 0;
+            _downloader = new ManagedDownloader();
+            try
+            {
+                var engine = new InstallEngine(_installDir, _sourceDir);
+                string err = null;
+                // 用局部函数包装 out 参数，避免 lambda 捕获未赋值局部变量的编译错误
+                Func<bool> run = () => engine.InstallWebView2(mode, url, null, Progress(), WvProgress, () => _downloader, out err);
+                var ok = await Task.Run(run);
+                foreach (var l in engine.Log) AppendLog(l);
+                _lblStatus.Text = ok
+                    ? L10n.T("WebView2 安装完成。", "WebView2 installed.")
+                    : L10n.T("WebView2 安装失败：", "WebView2 install failed: ") + err;
+            }
+            catch (Exception ex)
+            {
+                _lblStatus.Text = L10n.T("WebView2 安装异常：", "WebView2 install error: ") + ex.Message;
+            }
+            finally
+            {
+                _wvBusy = false;
+                UpdateWvButtons();
+                RefreshEnvironment();
+            }
         }
 
         /// <summary>处理命令行静默参数，供系统"卸载"入口或脚本调用。</summary>
