@@ -378,7 +378,6 @@ namespace PPTAddinPortable
         //   * 时好时坏、与设备性能和时序相关（正是“某些设备上可能会”的原因）
         // 现改为：静态方法惰性创建单一共享环境，所有 WebView2 控件复用它。
         // =====================================================================
-        private static Microsoft.Web.WebView2.Core.CoreWebView2Environment _sharedEnvironment;
         private static readonly object _environmentLock = new object();
         private static Task<Microsoft.Web.WebView2.Core.CoreWebView2Environment> _environmentTask;
 

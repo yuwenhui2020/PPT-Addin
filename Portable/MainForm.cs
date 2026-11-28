@@ -97,6 +97,7 @@ namespace PPTAddinPortable
             _statusItem = new ToolStripMenuItem("...") { Enabled = false };
             _trayMenu.Items.Add(_statusItem);
             _trayMenu.Items.Add(new ToolStripSeparator());
+            AddEditMenuItems(_trayMenu);
             _languageItem = new ToolStripMenuItem(
                 AppL10n.T("语言：中文（点击查看当前）", "Language: English (click to inspect)"));
             _languageItem.Click += (s, e) => ToggleLanguage();
@@ -111,8 +112,7 @@ namespace PPTAddinPortable
                 ContextMenuStrip = _trayMenu,
                 Visible = true
             };
-            _trayIcon.DoubleClick += (s, e) => _trayIcon.ShowBalloonTip(2500, "PPTAddin Portable",
-                _statusItem.Text, ToolTipIcon.Info);
+            _trayIcon.DoubleClick += (s, e) => OpenControlForm();
         }
 
         private Icon LoadIcon()

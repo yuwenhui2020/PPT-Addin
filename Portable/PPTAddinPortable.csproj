@@ -51,6 +51,10 @@
       <HintPath>..\packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll</HintPath>
       <Private>True</Private>
     </Reference>
+    <Reference Include="office, Version=15.0.0.0, Culture=neutral, PublicKeyToken=71e9bce111e9429c">
+      <Private>False</Private>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+    </Reference>
     <COMReference Include="Microsoft.Office.Core">
       <Guid>{2DF8D04C-5BFA-101B-BDE5-00AA0044DE52}</Guid>
       <VersionMajor>2</VersionMajor>
@@ -83,6 +87,9 @@
     <Compile Include="PortableHost.cs" />
     <Compile Include="VstoSignal.cs" />
     <Compile Include="MainForm.cs" />
+    <Compile Include="MainForm.Edit.cs" />
+    <Compile Include="WebViewCodeEditorForm.cs" />
+    <Compile Include="PortableControlForm.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
