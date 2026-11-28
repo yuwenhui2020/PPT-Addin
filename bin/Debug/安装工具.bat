@@ -156,12 +156,12 @@ if not defined RUNTIMEDIR (
 echo 检测必备运行库，缺失将自动静默安装（显示进度）...
 echo.
 
-echo [1/3] .NET Framework 4.8 运行库
-call :CheckNetFx48
+echo [1/3] .NET Framework 4.6.2 运行库
+call :CheckNetFx462
 if errorlevel 1 (
     echo     未安装，开始静默安装...
-    call :InstallRuntime "%RUNTIMEDIR%NDP48-x86-x64-AllOS-ENU.exe" ".NET Framework 4.8" "/q /norestart"
-    call :CheckNetFx48
+    call :InstallRuntime "%RUNTIMEDIR%NDP462-KB3151800-x86-x64-AllOS-ENU.exe" ".NET Framework 4.6.2" "/q /norestart"
+    call :CheckNetFx462
     if errorlevel 1 ( echo     [!] 安装后仍未检测到，请手动运行 runtime\ 中的安装程序 & set "RUNTIME_FAIL=1" ) else ( echo     [OK] 已成功安装并验证 )
 ) else (
     echo     [OK] 已安装，跳过
@@ -171,7 +171,7 @@ echo [2/3] WebView2 运行时（网页显示组件）
 call :CheckWebView2
 if errorlevel 1 (
     echo     未安装，开始静默安装...
-    call :InstallRuntime "%RUNTIMEDIR%MicrosoftEdgeWebView2RuntimeInstallerX64.exe" "WebView2 运行时" "/silent /install"
+    call :InstallWebView2Runtime
     call :CheckWebView2
     if errorlevel 1 ( echo     [!] 安装后仍未检测到，请手动运行 runtime\ 中的安装程序 & set "RUNTIME_FAIL=1" ) else ( echo     [OK] 已成功安装并验证 )
 ) else (
@@ -197,6 +197,13 @@ exit /b %RUNTIME_FAIL%
 
 :: =========================================================================
 ::  插件注册（HKCU / HKLM / WPS）+ 端口预初始化
+:: =========================================================================
+:InstallWebView2Runtime
+set "WV2PKG=%RUNTIMEDIR%MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+if not exist "%WV2PKG%" if exist "%RUNTIMEDIR%MicrosoftEdgeWebview2Setup.exe" set "WV2PKG=%RUNTIMEDIR%MicrosoftEdgeWebview2Setup.exe"
+call :InstallRuntime "%WV2PKG%" "WebView2 运行时" "/silent /install"
+exit /b
+
 :: =========================================================================
 :PluginRegister
 :: ---------- 检查 VSTO 文件 ----------
@@ -274,8 +281,8 @@ exit /b
 :: =========================================================================
 ::  运行库检测子程序：errorlevel 0=已安装 1=未安装
 :: =========================================================================
-:CheckNetFx48
-powershell -NoProfile -Command "$r=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -Name Release -ErrorAction SilentlyContinue; if($r -and $r.Release -ge 528040){exit 0}else{exit 1}"
+:CheckNetFx462
+powershell -NoProfile -Command "$r=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -Name Release -ErrorAction SilentlyContinue; if($r -and $r.Release -ge 394802){exit 0}else{exit 1}"
 exit /b
 
 :CheckWebView2

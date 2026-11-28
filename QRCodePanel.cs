@@ -61,9 +61,13 @@ namespace PowerPointAddIn
 
                 QRCodeData qrCodeData = qrGenerator.CreateQrCode(formattedContent, QRCodeGenerator.ECCLevel.Q);
                 QRCode qrCode = new QRCode(qrCodeData);
-                _currentQRCode = qrCode.GetGraphic(5);
+                var newImage = qrCode.GetGraphic(5);
 
-                picQRCode.Image = _currentQRCode;
+                // 先释放旧 Bitmap 再替换，避免每次改内容都泄漏一张 GDI 位图
+                var oldImage = _currentQRCode;
+                _currentQRCode = newImage;
+                picQRCode.Image = newImage;
+                if (oldImage != null && oldImage != newImage) oldImage.Dispose();
                 picQRCode.SizeMode = PictureBoxSizeMode.Zoom;
             }
             catch (Exception ex)

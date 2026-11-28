@@ -49,6 +49,52 @@ namespace PowerPointAddIn
         // 当前实际端口集合（供面板/防火墙使用）
         public static int[] AllPorts => new[] { _serverPort, _screenSharePort, _textInputPort };
 
+        // =====================================================================
+        // STA 线程封送：Office/WPS 的 COM 对象与 WinForms 控件只能在创建它们的
+        // 主线程(STA)上访问。Web 控制台的请求跑在监听线程/线程池里，直接调用
+        // COM 会抛 RPC_E_WRONG_THREAD 或引发宿主闪退。用主窗体句柄把调用同步
+        // 封送回 STA 线程，是 PowerPoint 与 WPS 都适用的通用做法。
+        // =====================================================================
+        private static System.Windows.Forms.Control _uiHost;
+        private static volatile bool _serverRunning = false;
+
+        /// <summary>
+        /// 由 ThisAddIn 在启动时传入一个主 STA 线程上创建的控件作为封送宿主。
+        /// 使用 Control 而非 Form，因为任务窗格里的 UserControl 同样具备 Invoke 能力。
+        /// </summary>
+        public static void InitializeUiHost(System.Windows.Forms.Control host)
+        {
+            _uiHost = host;
+        }
+
+        /// <summary>
+        /// 在 STA 主线程上同步执行委托并返回结果；宿主不可用时退化为直接执行。
+        /// </summary>
+        private static T InvokeOnSta<T>(Func<T> func)
+        {
+            var host = _uiHost;
+            if (host != null && !host.IsDisposed && host.InvokeRequired)
+            {
+                T result = default(T);
+                host.Invoke(new Action(() => result = func()));
+                return result;
+            }
+            return func();
+        }
+
+        private static void InvokeOnSta(Action action)
+        {
+            var host = _uiHost;
+            if (host != null && !host.IsDisposed && host.InvokeRequired)
+            {
+                host.Invoke(new Action(action));
+            }
+            else
+            {
+                action();
+            }
+        }
+
         /// <summary>
         /// 本次会话的访问码。
         ///
@@ -71,17 +117,19 @@ namespace PowerPointAddIn
         /// </summary>
         private static string GenerateAccessCode()
         {
-            int value;
+            uint value;
             lock (_codeLock)
             {
                 using (var rng = new System.Security.Cryptography.RNGCryptoServiceProvider())
                 {
                     var bytes = new byte[4];
                     rng.GetBytes(bytes);
-                    value = Math.Abs(BitConverter.ToInt32(bytes, 0));
+                    // 用无符号整数取模，彻底避开 int.MinValue 时 Math.Abs 抛 OverflowException
+                    // 的极罕见情况（该异常此前会让控制台启动直接失败）。
+                    value = BitConverter.ToUInt32(bytes, 0);
                 }
             }
-            return (value % 1000000).ToString("D6");
+            return (value % 1000000U).ToString("D6");
         }
 
         /// <summary>
@@ -179,6 +227,7 @@ namespace PowerPointAddIn
                     return false;
                 }
 
+                _serverRunning = true;
                 _serverThread = new Thread(ListenForRequests)
                 {
                     IsBackground = true,
@@ -429,6 +478,9 @@ namespace PowerPointAddIn
             catch { }
             finally
             {
+                // 先置停止标志，再清空监听器；监听循环只看该标志，
+                // 避免线程在 Stop()/Close() 与 _httpListener=null 之间读到 null 引发空引用自旋。
+                _serverRunning = false;
                 _httpListener = null;
             }
 
@@ -453,36 +505,54 @@ namespace PowerPointAddIn
 
         private static void ListenForRequests()
         {
-            while (_httpListener.IsListening)
+            while (_serverRunning)
             {
+                HttpListener listener = _httpListener;
+                // 监听器尚未就绪或已被停止：短暂休眠后重试，禁止无休眠空转。
+                if (listener == null || !listener.IsListening)
+                {
+                    Thread.Sleep(50);
+                    continue;
+                }
+
+                HttpListenerContext context = null;
                 try
                 {
-                    var context = _httpListener.GetContext();
-
-                    if (context.Request.IsWebSocketRequest)
-                    {
-                        // 处理WebSocket请求
-                        Task.Run(async () => await HandleWebSocketRequest(context)).ContinueWith(t =>
-                        {
-                            if (t.Exception != null)
-                            {
-                                Debug.WriteLine($"WebSocket处理错误: {t.Exception}");
-                            }
-                        });
-                    }
-                    else
-                    {
-                        // 处理普通HTTP请求
-                        ProcessRequest(context);
-                    }
+                    context = listener.GetContext();
                 }
                 catch (HttpListenerException)
+                {
+                    break; // 监听器被 Stop()/Close()，正常退出
+                }
+                catch (ObjectDisposedException)
                 {
                     break;
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"{ex.Message}");
+                    Debug.WriteLine($"监听请求失败: {ex.Message}");
+                    Thread.Sleep(50);
+                    continue;
+                }
+
+                if (context == null) continue;
+
+                if (context.Request.IsWebSocketRequest)
+                {
+                    // 处理WebSocket请求
+                    Task.Run(async () => await HandleWebSocketRequest(context)).ContinueWith(t =>
+                    {
+                        if (t.Exception != null)
+                        {
+                            Debug.WriteLine($"WebSocket处理错误: {t.Exception}");
+                        }
+                    });
+                }
+                else
+                {
+                    // 处理普通HTTP请求；单个请求异常不能让监听线程退出
+                    try { ProcessRequest(context); }
+                    catch (Exception ex) { Debug.WriteLine($"处理请求失败: {ex.Message}"); }
                 }
             }
         }
@@ -598,62 +668,71 @@ namespace PowerPointAddIn
 
         private static string HandleSlideNavigation(string command)
         {
-            if (Globals.ThisAddIn.Application.SlideShowWindows.Count == 0)
+            return InvokeOnSta(() =>
             {
-                throw new InvalidOperationException("未在放映");
-            }
-
-            var view = Globals.ThisAddIn.Application.SlideShowWindows[1].View;
-
-            try
-            {
-                switch (command.ToLower())
+                if (Globals.ThisAddIn.Application.SlideShowWindows.Count == 0)
                 {
-                    case "next": view.Next(); break;
-                    case "prev": view.Previous(); break;
-                    case "first": view.First(); break;
-                    case "last": view.Last(); break;
+                    throw new InvalidOperationException("未在放映");
                 }
-                return "OK";
-            }
-            catch (COMException ex)
-            {
-                Debug.WriteLine($"{ex.Message}");
-                throw new InvalidOperationException("未在放映");
-            }
+
+                var view = Globals.ThisAddIn.Application.SlideShowWindows[1].View;
+
+                try
+                {
+                    switch (command.ToLower())
+                    {
+                        case "next": view.Next(); break;
+                        case "prev": view.Previous(); break;
+                        case "first": view.First(); break;
+                        case "last": view.Last(); break;
+                    }
+                    return "OK";
+                }
+                catch (COMException ex)
+                {
+                    Debug.WriteLine($"{ex.Message}");
+                    throw new InvalidOperationException("未在放映");
+                }
+            });
         }
-        
+
         private static string StartPresentation()
         {
-            try
+            return InvokeOnSta(() =>
             {
-                if (Globals.ThisAddIn.Application.SlideShowWindows.Count > 0)
+                try
                 {
-                    return "已在放映";
-                }
+                    if (Globals.ThisAddIn.Application.SlideShowWindows.Count > 0)
+                    {
+                        return "已在放映";
+                    }
 
-                if (Globals.ThisAddIn.Application.ActivePresentation == null)
+                    if (Globals.ThisAddIn.Application.ActivePresentation == null)
+                    {
+                        throw new InvalidOperationException("PowerPoint未打开演示文稿");
+                    }
+
+                    Globals.ThisAddIn.Application.ActivePresentation.SlideShowSettings.Run();
+                    return "OK";
+                }
+                catch (Exception ex)
                 {
-                    throw new InvalidOperationException("PowerPoint未打开演示文稿");
+                    throw new InvalidOperationException($"开始放映失败: {ex.Message}");
                 }
-
-                Globals.ThisAddIn.Application.ActivePresentation.SlideShowSettings.Run();
-                return "OK";
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException($"开始放映失败: {ex.Message}");
-            }
+            });
         }
 
         private static string StopPresentation()
         {
-            if (Globals.ThisAddIn.Application.SlideShowWindows.Count == 0)
+            return InvokeOnSta(() =>
             {
-                return "未在放映";
-            }
-            Globals.ThisAddIn.Application.SlideShowWindows[1].View.Exit();
-            return "OK";
+                if (Globals.ThisAddIn.Application.SlideShowWindows.Count == 0)
+                {
+                    return "未在放映";
+                }
+                Globals.ThisAddIn.Application.SlideShowWindows[1].View.Exit();
+                return "OK";
+            });
         }
 
         private static void HandleStatusCommand(HttpListenerContext context)
@@ -666,15 +745,18 @@ namespace PowerPointAddIn
             object status;
             try
             {
-                bool inShow = Globals.ThisAddIn.Application.SlideShowWindows.Count > 0;
-                status = new
+                status = InvokeOnSta(() =>
                 {
-                    isInSlideshow = inShow,
-                    currentSlide = inShow ?
-                        Globals.ThisAddIn.Application.SlideShowWindows[1].View.Slide.SlideIndex : 0,
-                    totalSlides = inShow ?
-                        Globals.ThisAddIn.Application.SlideShowWindows[1].View.Slide.Parent.Slides.Count : 0
-                };
+                    bool inShow = Globals.ThisAddIn.Application.SlideShowWindows.Count > 0;
+                    return (object)new
+                    {
+                        isInSlideshow = inShow,
+                        currentSlide = inShow ?
+                            Globals.ThisAddIn.Application.SlideShowWindows[1].View.Slide.SlideIndex : 0,
+                        totalSlides = inShow ?
+                            Globals.ThisAddIn.Application.SlideShowWindows[1].View.Slide.Parent.Slides.Count : 0
+                    };
+                });
             }
             catch (Exception ex)
             {
@@ -916,6 +998,12 @@ namespace PowerPointAddIn
             {
                 Debug.WriteLine($"文本输入WebSocket处理错误: {ex.Message}");
             }
+            finally
+            {
+                // 连接断开后必须显式释放，否则每次连接都会泄漏一个 WebSocket，
+                // 长时间使用会耗尽资源并可能引发宿主不稳定。
+                try { webSocket.Dispose(); } catch { }
+            }
         }
 
         private static async Task HandleWebSocketMessages(WebSocket webSocket)
@@ -940,10 +1028,14 @@ namespace PowerPointAddIn
                                 int x = data.x;
                                 int y = data.y;
 
-                                // 在主线程执行点击操作
-                                System.Windows.Forms.Application.DoEvents();
-                                System.Windows.Forms.Cursor.Position = new System.Drawing.Point(x, y);
-                                MouseClick();
+                                // 鼠标/前台窗口操作必须回到 STA 主线程执行。
+                                // 原实现在线程池里调用 Application.DoEvents()，行为未定义且可重入，
+                                // 是 WPS/Office 偶发闪退的常见诱因；这里改为同步封送并移除 DoEvents。
+                                InvokeOnSta(() =>
+                                {
+                                    System.Windows.Forms.Cursor.Position = new System.Drawing.Point(x, y);
+                                    MouseClick();
+                                });
                             }
                         }
                         catch (Exception ex)

@@ -169,6 +169,10 @@ namespace PowerPointAddIn
             _webViewPanel = new WebViewPanel();
             _webViewPanel.AddWebViewRequested += AddWebViewToSlide;
 
+            // 把主 STA 线程上创建的窗体交给 WebControl，作为 Web 控制台远程
+            // 翻页/点击/状态查询调用 COM 与 WinForms 时的封送宿主。
+            WebControl.InitializeUiHost(_webViewPanel);
+
             _taskPane = this.CustomTaskPanes.Add(_webViewPanel, "网页浏览器");
             _taskPane.VisibleChanged += TaskPane_VisibleChanged;
             _taskPane.Visible = true;
@@ -194,21 +198,39 @@ namespace PowerPointAddIn
             catch { }
 
         }
-        // 窗口焦点变化回调
+        // 窗口焦点变化回调。注意：SetWinEventHook 使用 WINEVENT_OUTOFCONTEXT，
+        // 回调发生在系统线程而非 Office 的 STA 主线程；此前在这里直接访问
+        // Application.SlideShowWindows COM 对象并修改 WinForms 静态事件，
+        // 会引发 RPC_E_WRONG_THREAD 与偶发闪退（WPS 尤甚）。
+        // 现在回调只做线程安全的信号判断，真正的 COM 访问一律封送回主线程。
         private void WinEventProc(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
         {
             try
             {
-                if (_isInSlideShow && Application.SlideShowWindows.Count > 0)
-                {
-                    var slideShowHwnd = (IntPtr)Application.SlideShowWindows[1].HWND;
+                if (!_isInSlideShow) return;
 
-                    if (hwnd == slideShowHwnd)
+                var host = _webViewPanel;
+                if (host == null || host.IsDisposed || !host.IsHandleCreated) return;
+
+                // 把整个判断搬到 STA 主线程执行
+                host.BeginInvoke(new Action(() =>
+                {
+                    try
                     {
-                        // 使用BeginInvoke确保在主线程执行
-                        System.Windows.Forms.Application.Idle += OnIdleShowWebView;
+                        if (!_isInSlideShow || Application.SlideShowWindows.Count == 0) return;
+                        var slideShowHwnd = (IntPtr)Application.SlideShowWindows[1].HWND;
+                        if (hwnd == slideShowHwnd)
+                        {
+                            // 先退订再订阅，防止多次焦点事件重复挂载导致重复显示
+                            System.Windows.Forms.Application.Idle -= OnIdleShowWebView;
+                            System.Windows.Forms.Application.Idle += OnIdleShowWebView;
+                        }
                     }
-                }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"WinEventProc(UI) error: {ex.Message}");
+                    }
+                }));
             }
             catch (Exception ex)
             {
@@ -658,8 +680,10 @@ namespace PowerPointAddIn
                         {
                             webShape = shape;
                             webUrl = ResolveWebViewUrl(url);
-                            webWidth = int.Parse(shape.Tags["WebViewWidth"]);
-                            webHeight = int.Parse(shape.Tags["WebViewHeight"]);
+                            // 标签被手工改动或缺失时 int.Parse 会抛 FormatException，
+                            // 导致整个覆盖层逻辑被 catch 吞掉、网页不显示。改用 TryParse 容错。
+                            webWidth = ParseTagInt(shape, "WebViewWidth", (int)shape.Width);
+                            webHeight = ParseTagInt(shape, "WebViewHeight", (int)shape.Height);
                             break;
                         }
                     }
@@ -761,6 +785,24 @@ namespace PowerPointAddIn
                 DisposeWebViewInDict(dict, slide);
             }
             dict.Clear();
+        }
+
+        /// <summary>
+        /// 安全读取 Shape 标签中的整数：缺失/非数字/超出范围时回退到默认值，
+        /// 避免损坏的标签让整页网页覆盖层失效或直接抛异常。
+        /// </summary>
+        private static int ParseTagInt(Microsoft.Office.Interop.PowerPoint.Shape shape, string tagName, int fallback)
+        {
+            try
+            {
+                string raw = shape.Tags[tagName];
+                if (string.IsNullOrWhiteSpace(raw)) return fallback;
+                return int.TryParse(raw, out int value) && value > 0 ? value : fallback;
+            }
+            catch
+            {
+                return fallback;
+            }
         }
 
         /// <summary>
@@ -1018,8 +1060,8 @@ namespace PowerPointAddIn
                     {
                         webShape = shape;
                         webUrl = ResolveWebViewUrl(shape.Tags["WebViewUrl"]);
-                        webWidth = int.Parse(shape.Tags["WebViewWidth"]);
-                        webHeight = int.Parse(shape.Tags["WebViewHeight"]);
+                        webWidth = ParseTagInt(shape, "WebViewWidth", (int)shape.Width);
+                        webHeight = ParseTagInt(shape, "WebViewHeight", (int)shape.Height);
                         break;
                     }
                 }
@@ -1043,7 +1085,9 @@ namespace PowerPointAddIn
                         if (_presenterMissingTicks < 10)
                             return; // 瞬态缺失(换页过渡)：保持现状，下一拍窗口恢复后再对齐/显示
                         // 持续缺失(约 2s)：演讲者视图确实已关闭，隐藏其覆盖层
-                        if (dict.TryGetValue(slide, out var existing) && !existing.IsDisposed)
+                        // WPS 下 COM 包装对象引用不稳定，必须按 SlideID 查找，
+                        // 否则 dict.TryGetValue(slide) 必然失配，覆盖层无法隐藏。
+                        if (TryGetBySlideId(dict, slide.SlideID, out var existing) && existing != null && !existing.IsDisposed)
                         {
                             if (existing.InvokeRequired) existing.Invoke(new Action(() => existing.Hide()));
                             else existing.Hide();
@@ -1348,15 +1392,22 @@ namespace PowerPointAddIn
             {
                 var slide = Application.ActiveWindow.View.Slide;
 
-                // 将Bitmap保存到临时文件
-                string tempFile = Path.GetTempFileName() + ".png";
-                qrCodeImage.Save(tempFile, System.Drawing.Imaging.ImageFormat.Png);
+                // 原实现 Path.GetTempFileName() 会先创建一个 .tmp 文件，在其后拼 ".png"
+                // 保存时原始的 .tmp 永远不会被删除，长期运行会积累垃圾文件。
+                // 改为直接用唯一文件名生成 .png，并在 finally 中确保删除。
+                string tempFile = Path.Combine(Path.GetTempPath(), "pptaddin_qr_" + Guid.NewGuid().ToString("N") + ".png");
+                try
+                {
+                    qrCodeImage.Save(tempFile, System.Drawing.Imaging.ImageFormat.Png);
 
-                // 添加到幻灯片
-                slide.Shapes.AddPicture(tempFile,Microsoft.Office.Core.MsoTriState.msoFalse,Microsoft.Office.Core.MsoTriState.msoTrue,100, 100, qrCodeImage.Width, qrCodeImage.Height);
-
-                // 删除临时文件
-                File.Delete(tempFile);
+                    // 添加到幻灯片
+                    slide.Shapes.AddPicture(tempFile, Microsoft.Office.Core.MsoTriState.msoFalse,
+                        Microsoft.Office.Core.MsoTriState.msoTrue, 100, 100, qrCodeImage.Width, qrCodeImage.Height);
+                }
+                finally
+                {
+                    try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
+                }
             }
             catch (Exception ex)
             {

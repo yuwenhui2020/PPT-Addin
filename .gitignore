@@ -1,0 +1,29 @@
+# Temporary files - never sync to GitHub
+tmp/
+
+# WorkBuddy local memory / agent data
+.workbuddy/
+
+# Visual Studio / MSBuild build output
+.vs/
+bin/
+obj/
+ipch/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.VC.db
+*.pdb
+*.cache
+*.tlog
+*.log
+
+# NuGet packages (restore instead of committing)
+packages/
+*.nupkg
+
+# OS generated files
+Thumbs.db
+Desktop.ini
+.DS_Store
