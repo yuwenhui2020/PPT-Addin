@@ -112,6 +112,9 @@ rem Bundle available runtime installers under runtime\ so the offline installer 
 if not exist "%STAGE%\runtime" mkdir "%STAGE%\runtime"
 if exist "%ROOT%\packages\NDP462-KB3151800-x86-x64-AllOS-ENU.exe" copy /Y "%ROOT%\packages\NDP462-KB3151800-x86-x64-AllOS-ENU.exe" "%STAGE%\runtime\" >nul
 if exist "%ROOT%\bin\Debug\MicrosoftEdgeWebview2Setup.exe" copy /Y "%ROOT%\bin\Debug\MicrosoftEdgeWebview2Setup.exe" "%STAGE%\runtime\" >nul
+rem Portable WebView2 fixed-version runtime: bundle it when present so the package
+rem works on machines with no system WebView2 (esp. Win7/8/8.1 limited to 109).
+if exist "%ROOT%\WebView2Runtime" xcopy /Y /E /I /Q "%ROOT%\WebView2Runtime\*" "%STAGE%\WebView2Runtime\" >nul
 
 echo.
 echo [OK] Build succeeded.

@@ -250,6 +250,9 @@ namespace PPTAddinSetup
                         if (!Directory.Exists(slotRuntime)) Directory.CreateDirectory(slotRuntime);
                         Updater.CopyDirectoryRecursive(runtimeRoot, slotRuntime, null);
                     }
+                    // 微软要求：固定版本运行时目录需授权给 ALL APPLICATION PACKAGES /
+                    // ALL RESTRICTED APPLICATION PACKAGES，否则 Win10+ 上 WebView2 初始化会失败。
+                    GrantFixedRuntimeAcl(runtimeRoot);
                     var ver = RuntimeChecks.DetectWebView2Full(_sourceDir, _installDir).PortableVersionText;
                     progress(100, L10n.T("便携运行时已部署：", "Portable runtime deployed: ") + ver);
                     LogLine(L10n.T("便携 WebView2 运行时已部署到 ", "Portable WebView2 runtime deployed to ") + runtimeRoot);
@@ -293,6 +296,27 @@ namespace PPTAddinSetup
                 LogLine(L10n.T("WebView2 安装失败：", "WebView2 install failed: ") + ex.Message);
                 return false;
             }
+        }
+
+        private static void GrantFixedRuntimeAcl(string dir)
+        {
+            foreach (var sid in new[] { "*S-1-15-2-2", "*S-1-15-2-1" })
+            {
+                RunNetshless("icacls", "\"" + dir + "\" /grant " + sid + ":(OI)(CI)(RX) /T /Q");
+            }
+        }
+
+        private static void RunNetshless(string exe, string args)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true };
+                using (var p = Process.Start(psi))
+                {
+                    if (p != null) p.WaitForExit(120000);
+                }
+            }
+            catch { }
         }
 
         private void TrySilentInstall(string exe, string args)
