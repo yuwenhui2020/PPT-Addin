@@ -124,6 +124,9 @@ if exist "%PORTABLE_OUT%PPTAddinPortable.exe" (
   if not exist "%STAGE%\protable" mkdir "%STAGE%\protable"
   xcopy /Y /E /I /Q "%PORTABLE_OUT%*.*" "%STAGE%\protable\" >nul
   if exist "%ROOT%\icon.ico" copy /Y "%ROOT%\icon.ico" "%STAGE%\protable\ico.ico" >nul
+  rem Fixed-version WebView2 runtime is optional; when present, bundle a copy inside
+  rem protable so the portable edition works without any system WebView2 install.
+  if exist "%ROOT%\WebView2Runtime" xcopy /Y /E /I /Q "%ROOT%\WebView2Runtime\*" "%STAGE%\protable\WebView2Runtime\" >nul
 ) else (
   echo       [!] Portable binary not found, protable folder skipped.
 )

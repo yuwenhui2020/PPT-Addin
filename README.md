@@ -7,7 +7,7 @@
 编译环境：Visual Studio 2022，目标框架 **.NET Framework 4.6.2**（已由 4.8 下调，兼容更多老系统）。
 
 命令行快速构建：双击 `build.bat`（默认 Release），也可执行 `build.bat Debug`。
-脚本会自动定位 MSBuild、在缺失时还原 NuGet 包，同时编译 **VSTO 插件** 与 **安装管理工具 SetupManager**，并把完整可部署包整理到 `tmp\build\<配置>`；该目录不会提交到 GitHub。
+脚本会自动定位 MSBuild、在缺失时还原 NuGet 包，同时编译 **VSTO 插件**、**安装管理工具 SetupManager** 与 **免注册便携版 PPTAddinPortable**，并把完整可部署包整理到 `tmp\build\<配置>`；该目录不会提交到 GitHub。便携版产物单独放在包内 `protable\` 目录，与 VSTO 版清晰区分。
 
 构建产物包内的 `SetupManager.exe` 是安装/卸载/修复/更新的统一入口（已内置 UAC 提权清单，右键「以管理员身份运行」或双击均会请求提权）。
 
@@ -38,6 +38,8 @@ web控制台（可局域网翻页，普通点击和简易输入）
 PPT 占位符内直接内置完整网页代码（HTML/CSS/JS 全文随 PPT 保存，可再次编辑网址与代码）
 
 演讲者视图与放映大屏同步显示、同步操控（控制指令广播到两个窗口的网页覆盖层）
+
+便携版（免 VSTO 注册）：托盘常驻、同样的占位符创建/编辑与放映实时网页，支持抗 C 盘还原的开机自启动方案
 
 wps ppt和ms office powerpoint的支持
 
@@ -71,7 +73,7 @@ wps ppt和ms office powerpoint的支持
 点击[下载页](https://github.com/yuwenhui2020/PPT-Addin/releases)下载最新的 PowerPointAddIn.zip 并解压，
 双击 `SetupManager.exe`（会自动请求管理员权限）。界面功能：
 
-- **安装**：把插件复制到 `C:\Program Files\PPTAddin\slots\A`，自动写注册表（PowerPoint + WPS）、初始化 Web 控制台端口（8887-8892 的 urlacl 与防火墙）、注册「添加/删除程序」条目。安装目录可点「浏览」自由选择，默认即 Program Files 下新建的 `PPTAddin`。
+- **安装**：把插件复制到 `D:\Program Files\PPTAddin\slots\A`（**默认盘符已改为 D**，避免教学机 C 盘自动还原导致升级丢失；D 盘不可用时自动回退），自动写注册表（PowerPoint + WPS）、初始化 Web 控制台端口（8887-8892 的 urlacl 与防火墙）、注册「添加/删除程序」条目；同时把便携版部署到同目录的 `protable\`。安装目录可点「浏览」自由选择，其余相对路径保持不变。
 - **修复**：先注销再完整重装（保留已装运行库），适合插件加载异常时使用。
 - **卸载**：注销所有注册表项（PowerPoint 32/64 + WPS 白名单）与端口规则；可勾选「卸载时删除安装目录」。系统运行库不会被卸载。
 - **检查更新 / 回滚**：见下方 A/B 更新说明。
@@ -106,6 +108,16 @@ wps ppt和ms office powerpoint的支持
 
 然后在 WPS 中打开[文件]-[选项]-[信任中心]-[受信任的加载项]-[启用所有第三方 COM 加载项]，勾选并重启 WPS 即可。
 插件内部已针对 WPS 做兼容处理（以稳定的 SlideID 而非 COM 对象引用管理网页覆盖层，COM/UI 调用统一封送回主线程），可避免重复创建 WebView2 导致的闪烁与闪退。
+##### 便携版（无需 VSTO 注册，目录 `protable`）
+VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对等的独立 WinForms 程序 `PPTAddinPortable.exe`。它不需要管理员权限、不写 COM 加载项注册表，双击即用；构建产物位于包内 `protable\`，安装后位于 `<安装目录>\protable\`。
+
+- **功能与 VSTO 版对齐**：通过 COM 连接正在运行的 PowerPoint / WPS（先 `PowerPoint.Application`，回退 `Kwpp.Application`），读取 `WebViewContainer_` 占位符；支持新建内置 HTML 占位符、编辑已有占位符的网址与 HTML 全文、放映实时网页、按客户区物理像素精确定位、多 DPI/多屏与演讲者视图分别覆盖、控制指令广播。占位符 Tag 格式与 VSTO 版完全一致，同一份 PPT 两端通用。
+- **入口**：双击托盘图标打开控制面板；托盘右键也可直接新建/编辑占位符、开关 Web 控制台、切换语言、退出。便携版 Web 控制台使用独立端口 8897/8898/8899，避免与 VSTO 版 8887/8888/8889 冲突。
+- **与 VSTO 版互斥**：VSTO 插件启动时持有命名互斥体 `Local\PPTAddin_VstoRunning` 并写心跳文件 `vsto-running.signal`（30 秒刷新）；便携版每秒检测，发现信号有效即暂停自己的实时网页覆盖层，避免双层生效。VSTO 退出或异常崩溃后互斥体自动释放、心跳文件 120 秒后过期，便携版自动恢复。
+- **开机自启动（抗 C 盘还原）**：开启时在 `protable` 目录生成 `enable-autostart.cmd`，并把带 `/autostart` 参数的 exe 路径写入 HKCU Run 键。**请先关闭系统还原再启用**，这样注册表项才会保留；若日后被还原清掉，可手工运行该脚本补回。
+- **取消自启动的正确方式**：取消时**不删除注册表项**（C 盘还原会让删除操作白做甚至行为反转），而是在同目录生成**无后缀哨兵文件 `删除我恢复自启动`**。此后由注册表带 `/autostart` 参数拉起的进程检测到该文件会立即退出，实现开机不自启动；人工双击便携版（不带该参数）仍可正常打开控制面板。想恢复自启动时，**删除该哨兵文件**即可，无需重跑脚本。
+- **便携 WebView2**：若 `protable\WebView2Runtime\` 存在固定版运行时，载荷会自动使用它，不依赖系统 WebView2（Win7/8/8.1 请用 109 固定版）。
+
 ##### 卸载
 打开[PowerPoint]-[文件]菜单-右下角[选项]-左侧[加载项]-管理:COM加载项[转到]-左侧[PowerPointAddIn]-右侧[删除]
 ##### 更新（A/B 无干扰更新）
@@ -179,6 +191,8 @@ wps ppt和ms office powerpoint的支持
 - **直接新建 / 编辑入口**：功能区与任务窗格均可「新建HTML占位符」「编辑网页代码」，支持修改网址与完整代码并保存。
 - **WebView2 内联渲染**：使用 `NavigateToString` 渲染内置 HTML，按内容指纹判断是否重载，避免反复导航白屏；`http://pptaddin.local/` 映射到 PPT 目录以加载相对资源。
 - **多屏与演讲者视图**：按窗口面积识别大屏/演讲者视图，虚拟桌面范围裁剪，控制指令广播到所有覆盖层，网页可通过 `window.onPptAddinControl` 做精确同步。
+- **免注册便携版**：新增 `Portable/` 工程，显示与编辑逻辑从 VSTO 版逐项对齐；支持抗还原自启动哨兵与 VSTO 互斥信号。
+- **默认安装盘符改为 D**：规避教学机 C 盘自动还原导致升级失效。
 
 ### 开发者二次开发指南
 
@@ -191,6 +205,8 @@ wps ppt和ms office powerpoint的支持
 | `ThisAddIn.cs` | 占位符创建/编辑、放映窗口识别、覆盖层定位、向所有覆盖层广播控制。 |
 | `WebControl.cs` | 局域网控制台：HTTP/WebSocket 命令解析、STA 封送、广播入口注册。 |
 | `Ribbon1.xml` / `Ribbon1.cs` | 功能区按钮与双语标签回调。 |
+| `VstoPortableSignal.cs` | 插件运行时向便携版释放互斥信号（命名互斥体 + 心跳文件）。 |
+| `Portable/*.cs` | 便携版全部源码：托盘主循环、编辑、覆盖层、Web 控制台、自启动哨兵。 |
 
 #### 占位符存储格式（形状 Tag）
 | Tag 名称 | 含义 |
@@ -223,10 +239,11 @@ window.onPptAddinControl = function (evt) {
 4. 在 `ThisAddIn.BroadcastControlToOverlays` 中无需改动（会自动覆盖大屏与演讲者视图）。
 
 #### 调试与验证
-- 构建：双击 `build.bat`（默认 Release），同时产出插件和 SetupManager；产物在 `tmp\build\<配置>`。
+- 构建：双击 `build.bat`（默认 Release），同时产出插件、SetupManager 与便携版；产物在 `tmp\build\<配置>`，便携版在 `protable\`。
 - 诊断日志：`%LOCALAPPDATA%\PPT-Addin\webview.log`，记录 WebView2 初始化、导航、资源失败、JS 异常、控制桥与定位 DPI。
 - 版本确认：修改核心逻辑后请递增 `ThisAddIn.BuildMarker`，首次加载会弹出版本提示，便于确认 PowerPoint 加载的是新 DLL。
-- 回滚点：`3d9e825`（存储与编辑器）、`eccc7b3`（内联渲染）、`92a2719`（多屏与控制广播）、`b8e6cc7`（直接新建入口）均为独立提交，可用 `git revert` 精确回退。
+- 便携版日志：`%LOCALAPPDATA%\PPT-Addin\portable.log`。互斥信号常量在 `VstoPortableSignal.cs` 与 `Portable/VstoSignal.cs` 两处，修改必须同步。
+- 回滚点：`62abe43`（便携版显示核心）、`1240a34`（编辑/内置HTML）、`0ecdd94`（控制台/自启动）、`112d565`（互斥信号）、`42248d2`（D 盘安装）均为独立提交，可用 `git revert` 精确回退。
 
 ### 免责声明
 本产品使用MIT开源协议，承诺**永远免费和无广告，以最精简的形式出现在大家眼中**

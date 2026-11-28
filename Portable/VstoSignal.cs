@@ -33,10 +33,20 @@ namespace PPTAddinPortable
             {
                 using (Mutex m = Mutex.OpenExisting(MutexName))
                 {
-                    // WaitOne(0) 不阻塞；持有中说明 VSTO 进程存活。
-                    bool signalled = m.WaitOne(0);
-                    if (signalled) m.ReleaseMutex();
-                    return signalled;
+                    // 互斥体由 VSTO 进程持有不释放：WaitOne(0) 会返回 false（被其它线程/进程占用），
+                    // 这正说明 VSTO 仍在运行；若能拿到所有权则说明无人持有（异常退出已被系统释放）。
+                    try
+                    {
+                        bool acquired = m.WaitOne(0);
+                        if (acquired) { m.ReleaseMutex(); return false; }
+                        return true;
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        // VSTO 进程崩溃遗留：系统已释放所有权，不应再视为运行中。
+                        try { m.ReleaseMutex(); } catch { }
+                        return false;
+                    }
                 }
             }
             catch { return false; }
