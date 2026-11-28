@@ -82,5 +82,13 @@ namespace PPTAddinSetup
         {
             return IsChinese ? zh : en;
         }
+
+        /// <summary>带格式化参数的双语文本，等价于 string.Format(T(zh,en), args)。</summary>
+        public static string T(string zh, string en, params object[] args)
+        {
+            var format = IsChinese ? zh : en;
+            try { return args != null && args.Length > 0 ? string.Format(format, args) : format; }
+            catch { return format; }
+        }
     }
 }

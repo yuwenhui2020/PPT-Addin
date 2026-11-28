@@ -48,6 +48,16 @@ namespace PPTAddinSetup
                 Directory.CreateDirectory(_installDir);
                 _slots.EnsureSlotDirectories();
 
+                // 把管理工具自身复制到安装目录，便于日后从"添加/删除程序"启动卸载/修复
+                try
+                {
+                    var self = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                    if (!string.IsNullOrEmpty(self) && !string.Equals(Path.GetFullPath(self),
+                            Path.GetFullPath(Path.Combine(_installDir, "SetupManager.exe")), StringComparison.OrdinalIgnoreCase))
+                        File.Copy(self, Path.Combine(_installDir, "SetupManager.exe"), true);
+                }
+                catch { }
+
                 progress(15, L10n.T("复制插件文件到槽 A...", "Copying add-in files to slot A..."));
                 _slots.CopyPackageToSlot(_sourceDir, "A", (p, m) => progress(15 + p / 4, m));
                 _slots.SetCurrentSlot("A");
