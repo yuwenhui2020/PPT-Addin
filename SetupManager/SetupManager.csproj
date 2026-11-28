@@ -47,6 +47,7 @@
     <Compile Include="RegistryWriter.cs" />
     <Compile Include="SlotManager.cs" />
     <Compile Include="Updater.cs" />
+    <Compile Include="DownloadManager.cs" />
     <Compile Include="InstallEngine.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="MainForm.cs" />
