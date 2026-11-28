@@ -255,7 +255,7 @@ namespace PPTAddinSetup
             using (var dlg = new FolderBrowserDialog())
             {
                 dlg.SelectedPath = _txtInstallDir.Text;
-                dlg.Description = L10n.T("选择安装目录（默认 Program Files\\PPTAddin）", "Choose install folder (default Program Files\\PPTAddin)");
+                dlg.Description = L10n.T("选择安装目录（默认 D:\\Program Files\\PPTAddin）", "Choose install folder (default D:\\Program Files\\PPTAddin)");
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                     _txtInstallDir.Text = dlg.SelectedPath;
             }

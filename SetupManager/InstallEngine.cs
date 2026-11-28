@@ -63,6 +63,9 @@ namespace PPTAddinSetup
                 _slots.SetCurrentSlot("A");
                 _slots.WriteVersion(ReadSourceVersion());
 
+                // 便携版独立于 A/B 槽，固定在 <pptaddin>\protable，便于与 VSTO 版区分。
+                InstallPortable();
+
                 // 运行库自检（已安装则跳过，缺失则给出提示并尝试静默安装）
                 progress(45, L10n.T("检测运行库...", "Checking runtime..."));
                 EnsureRuntimes((p, m) => progress(45 + p / 5, m));
@@ -118,6 +121,8 @@ namespace PPTAddinSetup
                 RemovePorts();
                 if (removeFiles)
                 {
+                    progress(80, L10n.T("删除便携版目录...", "Removing portable edition folder..."));
+                    TryDeleteDir(Path.Combine(_installDir, "protable"));
                     progress(85, L10n.T("删除安装目录...", "Removing install directory..."));
                     TryDeleteDir(_installDir);
                 }
@@ -145,6 +150,31 @@ namespace PPTAddinSetup
             progress(100, L10n.T("已回滚到槽 " + back, "Rolled back to slot " + back));
             LogLine(L10n.T("已回滚到槽 ", "Rolled back to slot ") + back);
             return back;
+        }
+
+        /// <summary>
+        /// 安装便携版到 <安装目录>\protable。便携版不参与 A/B 槽切换，
+        /// 因此单独存放；缺包时仅记录日志，不阻断 VSTO 插件安装。
+        /// </summary>
+        private void InstallPortable()
+        {
+            try
+            {
+                string source = Path.Combine(_sourceDir, "protable");
+                if (!Directory.Exists(source) || !File.Exists(Path.Combine(source, "PPTAddinPortable.exe")))
+                {
+                    LogLine(L10n.T("未找到便携版目录 protable，跳过。", "Portable folder protable not found, skipped."));
+                    return;
+                }
+                string target = Path.Combine(_installDir, "protable");
+                if (Directory.Exists(target)) Directory.Delete(target, true);
+                Updater.CopyDirectoryRecursive(source, target, null);
+                LogLine(L10n.T("便携版已安装到：", "Portable edition installed to: ") + target);
+            }
+            catch (Exception ex)
+            {
+                LogLine(L10n.T("便携版安装失败（不影响 VSTO 插件）：", "Portable install failed (VSTO unaffected): ") + ex.Message);
+            }
         }
 
         private string ReadSourceVersion()

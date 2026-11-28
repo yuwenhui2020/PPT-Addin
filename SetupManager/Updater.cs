@@ -181,6 +181,21 @@ namespace PPTAddinSetup
             // 切换指针 + 版本 + 注册表 Manifest
             _slots.WriteVersion(info.Version);
             _slots.SetCurrentSlot(inactive);
+
+            // 便携版不参与 A/B 槽切换，直接从新槽刷新根目录的 protable 文件夹。
+            // 这样更新后的便携版与 VSTO 版版本一致，且不会影响正在运行的旧槽 DLL。
+            try
+            {
+                string src = Path.Combine(targetSlot, "protable");
+                if (Directory.Exists(src))
+                {
+                    string dst = Path.Combine(_installDir, "protable");
+                    if (Directory.Exists(dst)) Directory.Delete(dst, true);
+                    CopyDirectoryRecursive(src, dst, null);
+                }
+            }
+            catch { }
+
             var manifest = RegistryWriter.BuildManifest(_slots.VstoPath(inactive));
             RegistryWriter.UpdateManifest(manifest);
             MarkChecked();

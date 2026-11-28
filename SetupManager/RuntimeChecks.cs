@@ -292,9 +292,23 @@ namespace PPTAddinSetup
             return false;
         }
 
-        /// <summary>计算默认安装目录：Program Files\PPTAddin（优先 x64，其次 x86，最后本地）。</summary>
+        /// <summary>
+        /// 计算默认安装目录：默认 D:\Program Files\PPTAddin。
+        /// 教学电脑常开启 C 盘自动还原，装在 C 盘的升级会在重启后丢失；D 盘不受还原影响。
+        /// 目录名与相对路径保持不变，仅把默认盘符改为 D。D 盘不可用时按 x64 → x86 →
+        /// D:\PPTAddin → 原 C/系统盘方案依次回退，用户仍可在界面里自选任意目录。
+        /// </summary>
         public static string GetDefaultInstallDir()
         {
+            // 1) 首选：D 盘 Program Files\PPTAddin
+            foreach (string parent in new[] { @"D:\Program Files", @"D:\Program Files (x86)", @"D:\" })
+            {
+                if (!Directory.Exists(Path.GetPathRoot(parent))) continue;
+                string candidate = Path.Combine(parent, "PPTAddin");
+                if (IsWritableOrCreatable(candidate)) return candidate;
+            }
+
+            // 2) D 盘完全不可用时才回退到原有方案（保持老机器可安装）
             var pf64 = Environment.GetEnvironmentVariable("ProgramFiles");
             var pf86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)");
             var local = Environment.GetEnvironmentVariable("ProgramData");
