@@ -3,128 +3,185 @@ using System.Drawing;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
+using PPTAddinCommon;
 
 namespace PowerPointAddIn
 {
     /// <summary>
     /// 网页占位符编辑器：同时编辑“网址”和“内置完整 HTML 源码”。
-    /// 纯代码构建界面（无 Designer/resx），减少多语言与 DPI 下的资源绑定风险。
     /// 内置 HTML 可引用 CDN 脚本或 PPT 同目录的本地资源（http://pptaddin.local/...）。
+    /// 按用户约定：只要代码非空就优先显示内置网页代码，无需展示该开关；
+    /// 清空代码则自然回退到上面的网址。
     /// </summary>
     internal class WebViewCodeEditorForm : Form
     {
         private readonly TextBox _txtUrl = new TextBox();
         private readonly RichTextBox _txtCode = new RichTextBox();
         private readonly CheckBox _chkUseHtml = new CheckBox();
-        private readonly Button _btnTemplate = new Button();
-        private readonly Button _btnCdn = new Button();
-        private readonly Button _btnLocalResource = new Button();
-        private readonly Button _btnLoadFile = new Button();
-        private readonly Button _btnOk = new Button();
-        private readonly Button _btnCancel = new Button();
+        private readonly IosButton _btnTemplate = new IosButton(false);
+        private readonly IosButton _btnCdn = new IosButton(false);
+        private readonly IosButton _btnLocalResource = new IosButton(false);
+        private readonly IosButton _btnLoadFile = new IosButton(false);
+        private readonly IosButton _btnOk = new IosButton(true);
+        private readonly IosButton _btnCancel = new IosButton(false);
         private readonly Label _lblUrl = new Label();
         private readonly Label _lblCode = new Label();
         private readonly Label _lblHint = new Label();
+        private readonly IosCard _top = new IosCard();
+        private readonly IosCard _bottom = new IosCard();
 
         public string Url { get { return _txtUrl.Text.Trim(); } }
         public string Html { get { return _txtCode.Text; } }
-        public bool UseHtml { get { return _chkUseHtml.Checked && !string.IsNullOrWhiteSpace(_txtCode.Text); } }
+        public bool UseHtml { get { return !string.IsNullOrWhiteSpace(_txtCode.Text); } }
 
         public WebViewCodeEditorForm(string url, string html, bool useHtml, IntPtr hostHwnd)
         {
+            AppIcon.ApplyTo(this);
             Text = AddinL10n.T("编辑网页占位符", "Edit Web Placeholder");
             StartPosition = FormStartPosition.Manual;
             MinimumSize = new Size(680, 480);
             Size = new Size(960, 680);
             ShowInTaskbar = false;
+            BackColor = IosTheme.Background;
+            Font = IosTheme.UiFont();
             CenterOnMonitor(hostHwnd);
 
-            var top = new Panel { Dock = DockStyle.Top, Height = 104 };
-            Controls.Add(top);
+            ApplyLanguage();
 
-            _lblUrl.AutoSize = true;
-            _lblUrl.Location = new Point(14, 8);
-            top.Controls.Add(_lblUrl);
-
-            _txtUrl.Location = new Point(14, 28);
-            _txtUrl.Size = new Size(top.Width - 40, 23);
-            _txtUrl.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            top.Controls.Add(_txtUrl);
-
-            _lblCode.AutoSize = true;
-            _lblCode.Location = new Point(14, 62);
-            top.Controls.Add(_lblCode);
-
-            _txtCode.Dock = DockStyle.Fill;
+            // 关键修复：先添加 Fill，再 Bottom，最后 Top。WinForms 按 z-order 反向
+            // 处理 Dock，若 Top 先添加会覆盖代码框顶部，导致前几行被挡且滚不上去。
             _txtCode.Multiline = true;
             _txtCode.WordWrap = false;
             _txtCode.HideSelection = false;
             _txtCode.ScrollBars = RichTextBoxScrollBars.Both;
             _txtCode.Font = new Font("Consolas", 10F);
+            _txtCode.BorderStyle = BorderStyle.None;
+            _txtCode.BackColor = Color.White;
+            _txtCode.Dock = DockStyle.Fill;
             Controls.Add(_txtCode);
 
-            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 104 };
-            Controls.Add(bottom);
+            _bottom.Dock = DockStyle.Bottom;
+            _bottom.Height = 110;
+            _bottom.Padding = new Padding(14, 8, 14, 10);
+            Controls.Add(_bottom);
 
-            _chkUseHtml.Location = new Point(14, 8);
-            _chkUseHtml.AutoSize = true;
-            bottom.Controls.Add(_chkUseHtml);
+            _top.Dock = DockStyle.Top;
+            _top.Padding = new Padding(14, 10, 14, 10);
+            Controls.Add(_top);
 
-            _lblHint.Location = new Point(14, 34);
-            _lblHint.Size = new Size(bottom.Width - 40, 26);
-            _lblHint.ForeColor = Color.FromArgb(70, 100, 140);
-            bottom.Controls.Add(_lblHint);
+            BuildTop();
+            BuildBottom();
 
-            _btnTemplate.Location = new Point(14, 66);
-            _btnTemplate.Size = new Size(120, 28);
+            _txtUrl.Text = url ?? string.Empty;
+            _txtCode.Text = html ?? string.Empty;
+            try { _txtCode.SelectionStart = 0; _txtCode.ScrollToCaret(); } catch { }
+
+            // 该选项按需求固定启用且不再显示：代码非空即用内置网页代码。
+            _chkUseHtml.Checked = true;
+            _chkUseHtml.Visible = false;
+        }
+
+        private void BuildTop()
+        {
+            _lblUrl.AutoSize = false;
+            _lblUrl.BackColor = Color.Transparent;
+            _lblUrl.ForeColor = IosTheme.Secondary;
+            _lblUrl.Font = IosTheme.UiFont(9F);
+            _top.Controls.Add(_lblUrl);
+
+            _txtUrl.BorderStyle = BorderStyle.FixedSingle;
+            _txtUrl.BackColor = Color.White;
+            _txtUrl.Font = IosTheme.UiFont(10F);
+            _top.Controls.Add(_txtUrl);
+
+            _lblCode.AutoSize = false;
+            _lblCode.BackColor = Color.Transparent;
+            _lblCode.ForeColor = IosTheme.Text;
+            _lblCode.Font = IosTheme.UiFont(9F, FontStyle.Bold);
+            _top.Controls.Add(_lblCode);
+
+            LayoutTop();
+        }
+
+        private void LayoutTop()
+        {
+            int innerW = Math.Max(120, _top.ClientSize.Width - _top.Padding.Left - _top.Padding.Right);
+            int x = _top.Padding.Left;
+            int y = _top.Padding.Top;
+
+            int urlH = IosLayout.MeasureLabelHeight(_lblUrl.Text, _lblUrl.Font, innerW, 18);
+            _lblUrl.SetBounds(x, y, innerW, urlH);
+            y += urlH + 4;
+
+            _txtUrl.SetBounds(x, y, innerW, 24);
+            y += 24 + 10;
+
+            int codeH = IosLayout.MeasureLabelHeight(_lblCode.Text, _lblCode.Font, innerW, 20);
+            _lblCode.SetBounds(x, y, innerW, codeH);
+            y += codeH;
+
+            _top.Height = y + _top.Padding.Bottom;
+        }
+
+        private void BuildBottom()
+        {
+            _lblHint.AutoSize = false;
+            _lblHint.BackColor = Color.Transparent;
+            _lblHint.ForeColor = IosTheme.Secondary;
+            _lblHint.Font = IosTheme.UiFont(9F);
+            _bottom.Controls.Add(_lblHint);
+
             _btnTemplate.Click += BtnTemplate_Click;
-            bottom.Controls.Add(_btnTemplate);
-
-            _btnCdn.Location = new Point(142, 66);
-            _btnCdn.Size = new Size(120, 28);
             _btnCdn.Click += BtnCdn_Click;
-            bottom.Controls.Add(_btnCdn);
-
-            _btnLocalResource.Location = new Point(270, 66);
-            _btnLocalResource.Size = new Size(130, 28);
             _btnLocalResource.Click += BtnLocalResource_Click;
-            bottom.Controls.Add(_btnLocalResource);
-
-            _btnLoadFile.Location = new Point(408, 66);
-            _btnLoadFile.Size = new Size(130, 28);
             _btnLoadFile.Click += BtnLoadFile_Click;
-            bottom.Controls.Add(_btnLoadFile);
-
-            _btnOk.Location = new Point(bottom.Width - 230, 66);
-            _btnOk.Size = new Size(100, 28);
-            _btnOk.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             _btnOk.DialogResult = DialogResult.OK;
             _btnOk.Click += BtnOk_Click;
-            bottom.Controls.Add(_btnOk);
-
-            _btnCancel.Location = new Point(bottom.Width - 118, 66);
-            _btnCancel.Size = new Size(100, 28);
-            _btnCancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             _btnCancel.DialogResult = DialogResult.Cancel;
-            bottom.Controls.Add(_btnCancel);
+            foreach (var b in new Control[] { _btnTemplate, _btnCdn, _btnLocalResource, _btnLoadFile, _btnOk, _btnCancel })
+                _bottom.Controls.Add(b);
 
             CancelButton = _btnCancel;
             AcceptButton = _btnOk;
+            LayoutBottom();
+        }
 
-            ApplyLanguage();
-            _txtUrl.Text = url ?? string.Empty;
-            _txtCode.Text = html ?? string.Empty;
-            _chkUseHtml.Checked = useHtml || !string.IsNullOrWhiteSpace(html);
+        private void LayoutBottom()
+        {
+            int x = _bottom.Padding.Left;
+            int right = _bottom.ClientSize.Width - _bottom.Padding.Right;
+            int w = Math.Max(40, right - x);
+
+            _lblHint.SetBounds(x, _bottom.Padding.Top, w, 34);
+
+            int y = _bottom.Padding.Top + 40;
+            int btnH = 30;
+            int gap = 8;
+            int smallW = Math.Max(90, (w - gap * 5) / 6);
+
+            _btnTemplate.SetBounds(x, y, smallW, btnH);
+            _btnCdn.SetBounds(x + (smallW + gap), y, smallW, btnH);
+            _btnLocalResource.SetBounds(x + (smallW + gap) * 2, y, smallW, btnH);
+            _btnLoadFile.SetBounds(x + (smallW + gap) * 3, y, smallW, btnH);
+            _btnCancel.SetBounds(right - 100, y, 100, btnH);
+            _btnOk.SetBounds(right - 208, y, 100, btnH);
+
+            _bottom.Height = y + btnH + _bottom.Padding.Bottom;
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (_top != null && _top.IsHandleCreated) LayoutTop();
+            if (_bottom != null && _bottom.IsHandleCreated) LayoutBottom();
         }
 
         private void ApplyLanguage()
         {
-            _lblUrl.Text = AddinL10n.T("网址（内置 HTML 关闭时直接显示；开启时作为相对资源基准）：",
-                "URL (shown directly when inline HTML is off; otherwise used as the base for relative resources):");
+            _lblUrl.Text = AddinL10n.T("网址（代码为空时直接显示；非空时作为相对资源基准）：",
+                "URL (shown when code is empty; otherwise used as the base for relative resources):");
             _lblCode.Text = AddinL10n.T("完整网页代码（HTML/CSS/JS 直接内置到占位符，随 PPT 保存）：",
                 "Full web page source (HTML/CSS/JS embedded in the placeholder and saved with the PPT):");
-            _chkUseHtml.Text = AddinL10n.T("优先显示内置网页代码（清空此项则正常显示上面的网址）",
-                "Render embedded HTML first (clear to display the URL normally)");
             _lblHint.Text = AddinL10n.T(
                 "提示：CDN 脚本直接写完整 https 地址；PPT 同目录资源用 http://pptaddin.local/文件名，可显著减小 PPT 体积。",
                 "Tip: use full https URLs for CDN scripts; use http://pptaddin.local/<file> for resources next to the PPT to keep the file small.");
@@ -162,6 +219,7 @@ namespace PowerPointAddIn
         private void BtnCdn_Click(object sender, EventArgs e)
         {
             var menu = new ContextMenuStrip();
+            menu.BackColor = IosTheme.Card;
             menu.Items.Add(AddinL10n.T("jQuery 3.7.1", "jQuery 3.7.1"), null,
                 (s, _) => InsertSnippet("<script src=\"https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js\"></script>\n"));
             menu.Items.Add(AddinL10n.T("Chart.js 4.4.1（图表）", "Chart.js 4.4.1 (charts)"), null,
@@ -196,7 +254,7 @@ namespace PowerPointAddIn
                     "网页资源|*.js;*.css;*.html;*.htm;*.png;*.jpg;*.jpeg;*.gif;*.svg;*.json;*.woff2|所有文件|*.*",
                     "Web resources|*.js;*.css;*.html;*.htm;*.png;*.jpg;*.jpeg;*.gif;*.svg;*.json;*.woff2|All files|*.*");
                 dialog.RestoreDirectory = true;
-                if (dialog.ShowDialog() != DialogResult.OK) return;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
                 string full = Path.GetFullPath(dialog.FileName);
                 string pptDir = GetPptDirectory();
@@ -208,7 +266,7 @@ namespace PowerPointAddIn
                         .Replace(Path.DirectorySeparatorChar, '/');
                 }
                 else if (!string.IsNullOrEmpty(pptDir) &&
-                         MessageBox.Show(
+                         MessageBox.Show(this,
                              AddinL10n.T("该资源不在 PPT 同目录。是否复制一份到 PPT 目录，以便随 PPT 一起分发？",
                                  "The resource is not next to the PPT. Copy it into the PPT folder for distribution?"),
                              AddinL10n.T("本地资源", "Local resource"),
@@ -231,7 +289,7 @@ namespace PowerPointAddIn
                 InsertSnippet(snippet);
 
                 if (mapped == null)
-                    MessageBox.Show(
+                    MessageBox.Show(this,
                         AddinL10n.T("PPT 尚未保存或资源不在同目录，已插入绝对路径。建议保存 PPT 并把资源放到同目录。",
                             "PPT is unsaved or the resource is outside its folder; an absolute path was inserted. Save the PPT and keep resources beside it."),
                         AddinL10n.T("提示", "Notice"), MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -245,19 +303,20 @@ namespace PowerPointAddIn
                 dialog.Filter = AddinL10n.T("网页文件|*.html;*.htm;*.xhtml|所有文件|*.*",
                     "Web pages|*.html;*.htm;*.xhtml|All files|*.*");
                 dialog.RestoreDirectory = true;
-                if (dialog.ShowDialog() != DialogResult.OK) return;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
                 try
                 {
                     string full = Path.GetFullPath(dialog.FileName);
                     _txtCode.Text = File.ReadAllText(full, Encoding.UTF8);
-                    _chkUseHtml.Checked = true;
+                    _txtCode.SelectionStart = 0;
+                    _txtCode.ScrollToCaret();
                     if (string.IsNullOrWhiteSpace(_txtUrl.Text))
                         _txtUrl.Text = new Uri(full).AbsoluteUri;
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(ex.Message, AddinL10n.T("载入失败", "Load failed"),
+                    MessageBox.Show(this, ex.Message, AddinL10n.T("载入失败", "Load failed"),
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
@@ -265,18 +324,10 @@ namespace PowerPointAddIn
 
         private void BtnOk_Click(object sender, EventArgs e)
         {
-            if (UseHtml && string.IsNullOrWhiteSpace(_txtCode.Text))
+            if (string.IsNullOrWhiteSpace(_txtCode.Text) && string.IsNullOrWhiteSpace(_txtUrl.Text))
             {
-                MessageBox.Show(AddinL10n.T("已勾选“优先显示内置网页代码”，但没有填写代码。",
-                    "Inline HTML is enabled but no code was entered."),
-                    AddinL10n.T("提示", "Notice"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                DialogResult = DialogResult.None;
-                return;
-            }
-            if (!UseHtml && string.IsNullOrWhiteSpace(_txtUrl.Text))
-            {
-                MessageBox.Show(AddinL10n.T("请填写网址，或勾选并填写内置网页代码。",
-                    "Enter a URL, or enable and enter inline HTML code."),
+                MessageBox.Show(this, AddinL10n.T("请填写网址，或填写内置网页代码。",
+                        "Enter a URL or embedded HTML code."),
                     AddinL10n.T("提示", "Notice"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 DialogResult = DialogResult.None;
             }

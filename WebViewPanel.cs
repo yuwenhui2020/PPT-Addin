@@ -1,9 +1,10 @@
 ﻿using QRCoder;
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
-using static System.ActivationContext;
+using PPTAddinCommon;
 
 namespace PowerPointAddIn
 {
@@ -12,43 +13,29 @@ namespace PowerPointAddIn
         public event Action<string, int, int> AddWebViewRequested;
         private bool _consoleEnabled = false;
         private string _consoleUrl = "";
-        private Button _btnEditCode;
-        private Button _btnAddCode;
-        private Button _btnWebView2Settings;
-        private Label _lblRuntimeStatus;
+        private readonly IosButton _btnEditCode;
+        private readonly IosButton _btnAddCode;
+        private readonly IosButton _btnWebView2Settings;
+        private readonly Label _lblRuntimeStatus;
+        private readonly List<Control> _cards = new List<Control>();
+
         public WebViewPanel()
         {
             InitializeComponent();
-            // 代码方式新增按钮，避免改动设计器生成的坐标布局。
-            _btnEditCode = new Button
-            {
-                Location = new Point(15, 175),
-                Size = new Size(247, 28),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                UseVisualStyleBackColor = true
-            };
+
+            BackColor = IosTheme.Background;
+            Font = IosTheme.UiFont();
+            AutoScroll = true;
+
+            _btnEditCode = new IosButton(false);
             _btnEditCode.Click += (s, e) => Globals.ThisAddIn.EditSelectedWebViewCode();
             Controls.Add(_btnEditCode);
 
-            _btnAddCode = new Button
-            {
-                Location = new Point(15, 209),
-                Size = new Size(247, 28),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                UseVisualStyleBackColor = true
-            };
+            _btnAddCode = new IosButton(true);
             _btnAddCode.Click += (s, e) => Globals.ThisAddIn.AddWebViewCode();
             Controls.Add(_btnAddCode);
 
-            // WebView2 运行时设置：系统 / 用户自定义固定版目录。
-            // 放映一次后本面板与设置窗体都会显示"生效 / 回退系统保底"的结果。
-            _btnWebView2Settings = new Button
-            {
-                Location = new Point(15, 256),
-                Size = new Size(247, 28),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                UseVisualStyleBackColor = true
-            };
+            _btnWebView2Settings = new IosButton(false);
             _btnWebView2Settings.Click += (s, e) =>
             {
                 using (var form = new WebView2SettingsForm())
@@ -59,75 +46,188 @@ namespace PowerPointAddIn
 
             _lblRuntimeStatus = new Label
             {
-                Location = new Point(15, 287),
-                Size = new Size(247, 19),
-                AutoEllipsis = true,
-                ForeColor = Color.MediumBlue
+                AutoSize = false,
+                BackColor = Color.Transparent,
+                ForeColor = IosTheme.Secondary,
+                Font = IosTheme.UiFont(9F)
             };
             Controls.Add(_lblRuntimeStatus);
 
-            RelayoutPanel();
+            IosTheme.StyleButton(btnAdd, true);
+            IosTheme.StyleButton(btnBrowse);
+            IosTheme.StyleButton(btnToggleConsole);
+
+            foreach (var l in new[] { label1, label4, label5, label6, label7, label8, label9, lblConsoleStatus })
+                IosTheme.StyleLabel(l, l != label5 && l != label7 && l != label8);
+            label5.Font = IosTheme.UiFont(14F, FontStyle.Bold);
+            label7.Font = IosTheme.UiFont(9F, FontStyle.Underline);
+            label8.Font = IosTheme.UiFont(9F, FontStyle.Underline);
+            label7.ForeColor = IosTheme.Accent;
+            label8.ForeColor = IosTheme.Accent;
+            label6.Font = IosTheme.UiFont(9F, FontStyle.Underline);
+            label6.ForeColor = IosTheme.Accent;
+            label9.Font = IosTheme.UiFont(9F, FontStyle.Underline);
+            label9.ForeColor = IosTheme.Secondary;
+            chkRelativePath.Font = IosTheme.UiFont(9F);
+            chkRelativePath.ForeColor = IosTheme.Text;
+
+            IosTheme.StyleTextBox(txtUrl);
+
+            Resize += (s, e) => RelayoutPanel();
+            UpdateEditButtonText();
             UpdateConsoleStatus();
             RefreshRuntimeStatus();
+            RelayoutPanel();
         }
 
         /// <summary>
-        /// 重新排布任务窗格：输入框 → 网址/本地文件 → 网页全文 → 代码编辑 →
-        /// 控制台/运行时状态 → 二维码。避免旧设计器的绝对坐标互相遮挡，
-        /// 并把“插入网页全文”放在与“添加网页”相邻的显眼位置。
+        /// 按当前侧栏宽度重排为 iOS 风格分组卡片。按钮高度由实际文字测量结果决定，
+        /// 窄侧栏出现两行/三行文字时自动增高；所有控件左右边距随宽度自适应。
         /// </summary>
         private void RelayoutPanel()
         {
-            const int left = 12;
-            const int width = 250;
+            var oldCards = new List<Control>(_cards);
+            foreach (var card in oldCards) Controls.Remove(card);
+            _cards.Clear();
 
-            label5.Location = new Point(left, 12);
-            label7.Location = new Point(112, 16);
-            label8.Location = new Point(112, 36);
+            int margin = 12;
+            int cardW = Math.Max(150, ClientSize.Width - margin * 2);
 
-            label1.Location = new Point(left, 62);
-            txtUrl.Location = new Point(left, 82);
-            txtUrl.Size = new Size(width - 76, 23);
+            label5.Location = new Point(margin, 6);
+            label5.Size = new Size(Math.Max(60, cardW - 180), 26);
+            label7.Location = new Point(margin + cardW - 92, 10);
+            label7.Size = new Size(88, 18);
+            label8.Location = new Point(margin + cardW - 92, 30);
+            label8.Size = new Size(88, 18);
 
-            chkRelativePath.Location = new Point(left, 112);
-            btnBrowse.Location = new Point(left + width - 72, 110);
-            btnBrowse.Size = new Size(72, 24);
+            int y = 58;
 
-            btnAdd.Location = new Point(left, 140);
-            btnAdd.Size = new Size(width, 28);
+            // ---- 卡片 1：网址 / 本地文件 ----
+            var c1 = NewCard(AddinL10n.T("网页地址 / 本地文件", "Web address / local file"), y, cardW);
+            int x = c1.Padding.Left;
+            int innerW = Math.Max(80, cardW - c1.Padding.Left - c1.Padding.Right);
+            int cy = TitleBottom(c1);
 
-            label4.AutoSize = false;
-            label4.Location = new Point(left, 176);
-            label4.Size = new Size(width, 62);
-            label4.Text = AddinL10n.T(
-                "添加网页：输入 http(s)/file 网址，或点“选择文件”使用本地 HTML。内置网页全文请点下方按钮。",
-                "Add web page: enter an http(s)/file URL, or pick a local HTML file. Use the button below to embed full HTML.");
+            label1.SetBounds(x, cy, innerW, 18);
+            cy += 22;
 
-            _btnAddCode.Location = new Point(left, 244);
-            _btnAddCode.Size = new Size(width, 30);
-            _btnEditCode.Location = new Point(left, 278);
-            _btnEditCode.Size = new Size(width, 30);
+            int browseW = 72;
+            txtUrl.SetBounds(x, cy, Math.Max(60, innerW - browseW - 8), 24);
+            btnBrowse.SetBounds(x + innerW - browseW, cy, browseW, 24);
+            cy += 30;
 
-            label6.Location = new Point(left, 320);
-            label9.Location = new Point(left + width - 50, 320);
-            _btnWebView2Settings.Location = new Point(left, 342);
-            _btnWebView2Settings.Size = new Size(width, 28);
+            chkRelativePath.SetBounds(x, cy, innerW, 20);
+            cy += 26;
 
-            _lblRuntimeStatus.Location = new Point(left, 376);
-            _lblRuntimeStatus.Size = new Size(width, 38);
-            _lblRuntimeStatus.AutoEllipsis = false;
+            btnAdd.SetBounds(x, cy, innerW,
+                IosLayout.MeasureButtonHeight(btnAdd.Text, btnAdd.Font, innerW, 30));
+            cy += btnAdd.Height + 6;
+            FinishCard(c1, cy);
+            y = NextY(c1, y, 10);
 
-            btnToggleConsole.Location = new Point(left, 420);
-            btnToggleConsole.Size = new Size(width, 28);
-            lblConsoleStatus.AutoSize = false;
-            lblConsoleStatus.Location = new Point(left, 454);
-            lblConsoleStatus.Size = new Size(width, 76);
-            qrCodePictureBox.Location = new Point(left, 536);
-            qrCodePictureBox.Size = new Size(width, 190);
+            // ---- 卡片 2：网页全文 ----
+            var c2 = NewCard(AddinL10n.T("网页全文", "Full web page"), y, cardW);
+            x = c2.Padding.Left;
+            innerW = Math.Max(80, cardW - c2.Padding.Left - c2.Padding.Right);
+            cy = TitleBottom(c2);
 
-            // 旧版本遗留的宽高输入框已不再使用（占位符在幻灯片上直接拖动缩放）。
+            label4.SetBounds(x, cy, innerW,
+                IosLayout.MeasureLabelHeight(label4.Text, label4.Font, innerW, 34));
+            cy += label4.Height + 8;
+
+            _btnAddCode.SetBounds(x, cy, innerW,
+                IosLayout.MeasureButtonHeight(_btnAddCode.Text, _btnAddCode.Font, innerW, 32));
+            cy += _btnAddCode.Height + 8;
+            _btnEditCode.SetBounds(x, cy, innerW,
+                IosLayout.MeasureButtonHeight(_btnEditCode.Text, _btnEditCode.Font, innerW, 32));
+            cy += _btnEditCode.Height + 6;
+            FinishCard(c2, cy);
+            y = NextY(c2, y, 10);
+
+            // ---- 卡片 3：运行时 / 控制台 ----
+            var c3 = NewCard(AddinL10n.T("运行时与控制台", "Runtime & console"), y, cardW);
+            x = c3.Padding.Left;
+            innerW = Math.Max(80, cardW - c3.Padding.Left - c3.Padding.Right);
+            cy = TitleBottom(c3);
+
+            label6.SetBounds(x, cy, Math.Max(60, innerW - 60), 18);
+            label9.SetBounds(x + innerW - 56, cy, 56, 18);
+            cy += 22;
+
+            _btnWebView2Settings.SetBounds(x, cy, innerW,
+                IosLayout.MeasureButtonHeight(_btnWebView2Settings.Text, _btnWebView2Settings.Font, innerW, 30));
+            cy += _btnWebView2Settings.Height + 8;
+
+            _lblRuntimeStatus.SetBounds(x, cy, innerW,
+                IosLayout.MeasureLabelHeight(_lblRuntimeStatus.Text, _lblRuntimeStatus.Font, innerW, 18));
+            cy += _lblRuntimeStatus.Height + 8;
+
+            btnToggleConsole.SetBounds(x, cy, innerW,
+                IosLayout.MeasureButtonHeight(btnToggleConsole.Text, btnToggleConsole.Font, innerW, 30));
+            cy += btnToggleConsole.Height + 8;
+
+            lblConsoleStatus.SetBounds(x, cy, innerW,
+                IosLayout.MeasureLabelHeight(lblConsoleStatus.Text, lblConsoleStatus.Font, innerW, 32));
+            cy += lblConsoleStatus.Height + 6;
+            FinishCard(c3, cy);
+            y = NextY(c3, y, 10);
+
+            // ---- 卡片 4：二维码（仅在控制台开启时显示） ----
+            if (qrCodePictureBox.Visible)
+            {
+                var c4 = NewCard(AddinL10n.T("控制台二维码", "Console QR code"), y, cardW);
+                int qrW = Math.Max(80, cardW - c4.Padding.Left - c4.Padding.Right);
+                int qrH = Math.Min(220, Math.Max(120, qrW));
+                qrCodePictureBox.SetBounds(c4.Padding.Left, TitleBottom(c4), qrW, qrH);
+                FinishCard(c4, TitleBottom(c4) + qrH);
+            }
+
+            // 旧版遗留的宽高输入框已不再使用，且已从可视布局移除。
             foreach (var c in new Control[] { label2, label3, numWidth, numHeight })
                 c.Visible = false;
+
+            foreach (var card in oldCards) card.Dispose();
+        }
+
+        private IosCard NewCard(string title, int top, int width)
+        {
+            var card = new IosCard
+            {
+                Location = new Point(12, top),
+                Size = new Size(width, 100)
+            };
+            var caption = new Label
+            {
+                Text = title,
+                AutoSize = false,
+                BackColor = Color.Transparent,
+                ForeColor = IosTheme.Text,
+                Font = IosTheme.UiFont(10F, FontStyle.Bold),
+                Left = card.Padding.Left,
+                Top = card.Padding.Top,
+                Width = Math.Max(40, width - card.Padding.Left - card.Padding.Right),
+                Height = 20
+            };
+            card.Controls.Add(caption);
+            Controls.Add(card);
+            _cards.Add(card);
+            card.SendToBack();
+            return card;
+        }
+
+        private static int TitleBottom(IosCard card)
+        {
+            return card.Padding.Top + 24;
+        }
+
+        private static void FinishCard(IosCard card, int contentBottom)
+        {
+            card.Height = contentBottom + card.Padding.Bottom;
+        }
+
+        private static int NextY(IosCard card, int currentY, int gap)
+        {
+            return Math.Max(currentY + 100, card.Bottom + gap);
         }
 
         private void UpdateEditButtonText()
@@ -141,7 +241,7 @@ namespace PowerPointAddIn
                     "WebView2 settings (system/custom, show result)");
         }
 
-        /// <summary>放映开始/结束后由 ThisAddIn 调用，刷新一行运行时结果摘要。</summary>
+        /// <summary>放映开始/结束后由 ThisAddIn 调用，刷新运行时摘要。</summary>
         public void RefreshRuntimeStatus()
         {
             if (_lblRuntimeStatus == null || _lblRuntimeStatus.IsDisposed) return;
@@ -175,7 +275,9 @@ namespace PowerPointAddIn
 
             UpdateEditButtonText();
             UpdateQRCode();
+            if (IsHandleCreated && !IsDisposed) RelayoutPanel();
         }
+
         private void UpdateQRCode()
         {
             if (_consoleEnabled && !string.IsNullOrEmpty(_consoleUrl))
@@ -187,20 +289,17 @@ namespace PowerPointAddIn
                     QRCode qrCode = new QRCode(qrCodeData);
                     Bitmap qrCodeImage = qrCode.GetGraphic(5);
 
-                    // 修复资源泄漏：重复开关控制台会不断生成新 Bitmap，
-                    // 旧的 Image 若不先 Dispose，会累积 GDI 句柄最终导致界面异常。
                     var oldImage = qrCodePictureBox.Image;
                     qrCodePictureBox.Image = qrCodeImage;
                     if (oldImage != null && !ReferenceEquals(oldImage, qrCodeImage))
-                    {
                         oldImage.Dispose();
-                    }
                     qrCodePictureBox.Visible = true;
                 }
                 catch (Exception ex)
                 {
                     qrCodePictureBox.Visible = false;
-                    MessageBox.Show($"生成二维码失败: {ex.Message}");
+                    MessageBox.Show(this, $"生成二维码失败: {ex.Message}", "PPTAddin",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             else
@@ -211,21 +310,19 @@ namespace PowerPointAddIn
                 qrCodePictureBox.Visible = false;
             }
         }
+
         private void btnToggleConsole_Click(object sender, EventArgs e)
         {
             Globals.ThisAddIn.ToggleWebConsole();
         }
+
         private void btnAdd_Click(object sender, EventArgs e)
         {
             string url = txtUrl.Text;
             int width = (int)numWidth.Value;
             int height = (int)numHeight.Value;
-            // 如果勾选了相对路径且是file协议
             if (chkRelativePath.Checked && url.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
             {
-                // 关键修复：不再“当场”把相对路径解析成绝对路径存储（那等于存了绝对路径，
-                // 移动 PPT 后会失效）。改为存储“相对于 PPT 所在目录”的相对路径串，
-                // 由 ThisAddIn 在放映/显示时按“当前 PPT 目录”实时解析为绝对 file URI。
                 string relativeUrl = Globals.ThisAddIn.MakeRelativeWebViewUrl(url);
                 if (relativeUrl != null)
                 {
@@ -233,33 +330,26 @@ namespace PowerPointAddIn
                 }
                 else
                 {
-                    // 无法转相对：两种可能，都必须分别处理，绝不能落到同一句
-                    // Path.Combine(pptPath, fileName) —— PPT 未保存时 pptPath 为空串，
-                    // Path.Combine 会抛 ArgumentException 直接导致添加失败。
                     string pptPath = Globals.ThisAddIn.Application.ActivePresentation.Path;
                     string fileName = Path.GetFileName(new Uri(url).LocalPath);
 
                     if (string.IsNullOrEmpty(pptPath))
                     {
-                        // PPT 尚未保存：没有目录可作为相对基准，
-                        // 保留用户原本选择的“绝对路径”（而非拼接出一个无效路径）。
-                        MessageBox.Show("相对路径功能需要先把 PPT 保存到磁盘。\n\n" +
+                        MessageBox.Show(this, "相对路径功能需要先把 PPT 保存到磁盘。\n\n" +
                             "本次已保留您选择的绝对路径；保存 PPT 后请重新添加网页以启用相对路径。",
                             "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        // url 保持原样（绝对路径）
                     }
                     else
                     {
-                        // 网页不在 PPT 目录内：按需求只能接受同目录文件，故退回绝对路径
-                        MessageBox.Show("所选网页不在 PPT 所在目录内，无法使用相对路径。\n已改用绝对路径，移动后可能失效。",
+                        MessageBox.Show(this, "所选网页不在 PPT 所在目录内，无法使用相对路径。\n已改用绝对路径，移动后可能失效。",
                             "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         url = new Uri(Path.Combine(pptPath, fileName)).AbsoluteUri;
                     }
                 }
             }
             AddWebViewRequested?.Invoke(url, width, height);
-
         }
+
         private void btnBrowse_Click(object sender, EventArgs e)
         {
             using (OpenFileDialog openFileDialog = new OpenFileDialog())
@@ -267,79 +357,43 @@ namespace PowerPointAddIn
                 openFileDialog.Filter = "All Files (*.*)|*.*";
                 openFileDialog.RestoreDirectory = true;
 
-                if (openFileDialog.ShowDialog() == DialogResult.OK)
-                {
-                    // 使用绝对路径
+                if (openFileDialog.ShowDialog(this) == DialogResult.OK)
                     txtUrl.Text = new Uri(openFileDialog.FileName).AbsoluteUri;
-                }
             }
         }
-        private void label1_Click(object sender, EventArgs e)
-        {
 
-        }
-        private void label4_Click(object sender, EventArgs e)
-        {
-
-        }
+        private void label1_Click(object sender, EventArgs e) { }
+        private void label4_Click(object sender, EventArgs e) { }
 
         private void lblConsoleStatus_Click(object sender, EventArgs e)
         {
             if (_consoleEnabled)
-            {
-            System.Diagnostics.Process.Start( _consoleUrl);
-            }
+                System.Diagnostics.Process.Start(_consoleUrl);
         }
 
         private void qrCodePictureBox_Click(object sender, EventArgs e)
         {
             if (_consoleEnabled)
-            {
                 System.Diagnostics.Process.Start(_consoleUrl);
-            }
         }
 
-        private void label3_Click(object sender, EventArgs e)
-        {
-
-        }
-
-        private void button1_Click(object sender, EventArgs e)
-        {
-
-            
-        }
+        private void label3_Click(object sender, EventArgs e) { }
+        private void button1_Click(object sender, EventArgs e) { }
 
         private void label6_Click(object sender, EventArgs e)
         {
-            // 配置 URL 保留项 + 防火墙：统一走 WebControl 的“最多一次提权”流程，
-            // 不再按端口逐个提权（原实现会弹 3 次 UAC）。
             if (WebControl.EnsureNetworkAccess())
-            {
-                MessageBox.Show("已配置网络访问（URL 保留项 / 防火墙）。", "提示",
+                MessageBox.Show(this, "已配置网络访问（URL 保留项 / 防火墙）。", "提示",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
         }
 
-        private void linkLabel1_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
-        {
-
-        }
-
-        private void label7_Click(object sender, EventArgs e)
-        {
-            Globals.ThisAddIn.ToggleQRCodePanel();
-        }
-
-        private void label8_Click(object sender, EventArgs e)
-        {
-            Globals.ThisAddIn.ToggleSymbolPanel();
-        }
-
+        private void linkLabel1_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e) { }
+        private void label7_Click(object sender, EventArgs e) { Globals.ThisAddIn.ToggleQRCodePanel(); }
+        private void label8_Click(object sender, EventArgs e) { Globals.ThisAddIn.ToggleSymbolPanel(); }
         private void label9_Click(object sender, EventArgs e)
         {
-            ContactForm contactForm = new ContactForm();
-            contactForm.ShowDialog();
+            using (var contactForm = new ContactForm())
+                contactForm.ShowDialog(this);
         }
     }
 }
