@@ -30,3 +30,7 @@ packages/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Public test signing certificate - do not upload
+公开版测试证书.pfx
+*.pfx

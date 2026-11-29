@@ -296,7 +296,8 @@
       <DependentUpon>WebViewPanel.cs</DependentUpon>
     </EmbeddedResource>
     <None Include="packages.config" />
-    <None Include="PPT网页插件_TemporaryKey.pfx" />
+    <None Include="公开版测试证书.pfx" />
+    <None Include="公开版测试密钥.snk" />
     <None Include="Properties\Settings.settings">
       <Generator>SettingsSingleFileGenerator</Generator>
       <LastGenOutput>Settings.Designer.cs</LastGenOutput>
@@ -359,10 +360,10 @@
     <SignManifests>true</SignManifests>
   </PropertyGroup>
   <PropertyGroup>
-    <ManifestKeyFile>PPT网页插件_TemporaryKey.pfx</ManifestKeyFile>
+    <ManifestKeyFile>公开版测试证书.pfx</ManifestKeyFile>
   </PropertyGroup>
   <PropertyGroup>
-    <ManifestCertificateThumbprint>09025B52E4B253A887CEF6435604CA0B16A95823</ManifestCertificateThumbprint>
+    <ManifestCertificateThumbprint>4106334A0412605F4619841C5FD77C821EB4AC85</ManifestCertificateThumbprint>
   </PropertyGroup>
   <PropertyGroup>
     <StartupObject />
@@ -371,7 +372,7 @@
     <SignAssembly>true</SignAssembly>
   </PropertyGroup>
   <PropertyGroup>
-    <AssemblyOriginatorKeyFile>PPT网页插件_TemporaryKey.pfx</AssemblyOriginatorKeyFile>
+    <AssemblyOriginatorKeyFile>公开版测试密钥.snk</AssemblyOriginatorKeyFile>
   </PropertyGroup>
   <!-- Include the build rules for a C# project. -->
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
