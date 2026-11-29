@@ -303,8 +303,16 @@
     <EmbeddedResource Include="icon.ico">
       <LogicalName>PPTAddin.icon.ico</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="alipay.jpg">
+      <LogicalName>PPTAddin.alipay.jpg</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="wechat.jpg">
+      <LogicalName>PPTAddin.wechat.jpg</LogicalName>
+    </EmbeddedResource>
     <Compile Include="AppUi.cs" />
     <Compile Include="WebKeyHandoff.cs" />
+    <Compile Include="DonateFormShared.cs" />
+    <Compile Include="DonateForm.cs" />
     <None Include="packages.config" />
     <None Include="PPT网页插件发行版.pfx" />
     <None Include="PPT网页插件发行版密钥.snk" />

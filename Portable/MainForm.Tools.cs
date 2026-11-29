@@ -15,6 +15,7 @@ namespace PPTAddinPortable
     {
         private Form _qrToolWindow;
         private Form _symbolToolWindow;
+        private Form _donateWindow;
 
         private void AddToolMenuItems(ContextMenuStrip menu)
         {
@@ -22,6 +23,21 @@ namespace PPTAddinPortable
                 (s, e) => ToggleQRCodePanel());
             menu.Items.Add(AppL10n.T("特殊符号", "Symbols"), null,
                 (s, e) => ToggleSymbolPanel());
+            menu.Items.Add(AppL10n.T("打赏作者", "Donate Author"), null,
+                (s, e) => OpenDonateForm());
+        }
+
+        /// <summary>托盘菜单入口：复用同一个打赏窗口，重复点击时只前置，不叠加多个窗口。</summary>
+        private void OpenDonateForm()
+        {
+            try
+            {
+                if (_donateWindow == null || _donateWindow.IsDisposed)
+                    _donateWindow = new DonateForm();
+                if (_donateWindow.Visible) _donateWindow.BringToFront();
+                else _donateWindow.Show();
+            }
+            catch (Exception ex) { PortableTrace.WriteLine("[便携版] 打开打赏窗口失败: " + ex.Message); }
         }
 
         internal void ToggleQRCodePanel()

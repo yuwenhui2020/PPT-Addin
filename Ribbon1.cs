@@ -52,7 +52,8 @@ namespace PowerPointAddIn
         // ---- 双语 getLabel 回调（由 Ribbon1.xml 的 getLabel 触发） ----
         public string GetTabLabel(Office.IRibbonControl control)
         {
-            return AddinL10n.T("PPT插件", "PPT Add-in");
+            // 顶栏选项卡名称固定为「ppt网页插件」，不再显示默认的「加载项」。
+            return AddinL10n.T("ppt网页插件", "PPT Web Add-in");
         }
         public string GetGroupInsertWebLabel(Office.IRibbonControl control)
         {
@@ -93,6 +94,21 @@ namespace PowerPointAddIn
         public string GetSymbolsButtonLabel(Office.IRibbonControl control)
         {
             return AddinL10n.T("添加符号", "Add Symbol");
+        }
+        public string GetGroupDonateLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("打赏作者", "Donate Author");
+        }
+        public string GetDonateButtonLabel(Office.IRibbonControl control)
+        {
+            return AddinL10n.T("打赏作者", "Donate Author");
+        }
+
+        /// <summary>打开小巧的打赏窗口，显示支付宝 / 微信收款二维码。</summary>
+        public void DonateAuthor(Office.IRibbonControl control)
+        {
+            using (var form = new DonateForm())
+                form.ShowDialog();
         }
 
         #region IRibbonExtensibility 成员

@@ -87,7 +87,12 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="AssemblyInfo.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="..\DonateFormShared.cs">
+      <Link>DonateFormShared.cs</Link>
+    </Compile>
+    <Compile Include="DonateForm.cs" />
     <Compile Include="AppL10n.cs" />
     <Compile Include="PortableTrace.cs" />
     <Compile Include="PlaceholderHtmlStore.cs" />
@@ -122,6 +127,12 @@
     </EmbeddedResource>
     <EmbeddedResource Include="..\icon.ico">
       <LogicalName>PPTAddin.icon.ico</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\alipay.jpg">
+      <LogicalName>PPTAddin.alipay.jpg</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\wechat.jpg">
+      <LogicalName>PPTAddin.wechat.jpg</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>

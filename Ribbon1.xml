@@ -2,7 +2,7 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" xmlns:x="urn:schemas-microsoft-com:office:office" onLoad="Ribbon_Load">
 	<ribbon>
     <tabs>
-		<tab idMso="TabAddIns" getLabel="GetTabLabel" getVisible="GetVisible">
+		<tab id="pptWebAddinTab" getLabel="GetTabLabel" getVisible="GetVisible">
         <group id="insertweb" getLabel="GetGroupInsertWebLabel">
           <button id="TogglePanelButton"
                   getLabel="GetPanelButtonLabel"
@@ -40,6 +40,13 @@
 					size="large"
 					onAction="ToggleSymbolPanel"
 					imageMso="SymbolInsertGallery" />
+		</group>
+		 <group id="donate" getLabel="GetGroupDonateLabel">
+			<button id="DonateAuthorButton"
+					getLabel="GetDonateButtonLabel"
+					size="large"
+					onAction="DonateAuthor"
+					imageMso="HappyFace" />
 		</group>
       </tab>
     </tabs>
