@@ -6,8 +6,9 @@
 
 编译环境：Visual Studio 2022，目标框架 **.NET Framework 4.6.2**（已由 4.8 下调，兼容更多老系统）。
 
-命令行快速构建：双击 `build.bat`（默认 Release），也可执行 `build.bat Debug`。
-脚本会自动定位 MSBuild、在缺失时还原 NuGet 包，同时编译 **VSTO 插件**、**安装管理工具 SetupManager** 与 **免注册便携版 PPTAddinPortable**，并把完整可部署包整理到 `tmp\build\<配置>`；该目录不会提交到 GitHub。便携版产物单独放在包内 `protable\` 目录，与 VSTO 版清晰区分。
+命令行快速构建：双击 `build.bat`（默认 Release），也可执行 `build.bat Debug`。**运行完 `build.bat` 即自动生成 `编译好的成品\`，内分 `vsto安装包插件\`（VSTO 安装包）与 `Portable便携版\`（免注册便携版）两个可直接分发的目录**，每次构建都会清空并刷新它们。
+
+脚本会自动定位 MSBuild、在缺失时还原 NuGet 包，同时编译 **VSTO 插件**、**安装管理工具 SetupManager** 与 **免注册便携版 PPTAddinPortable**，并把完整可部署包整理到 `tmp\build\<配置>`；该目录不会提交到 GitHub。构建全程静默：**不生成任何 `.pdb`/`.ilk`/`.idb` 调试文件、不在程序集中嵌入调试路径、抑制编译警告**（真正的编译错误仍会中断构建）。便携版产物单独放在包内 `protable\` 目录，与 VSTO 版清晰区分。
 
 构建产物包内的 `SetupManager.exe` 是安装/卸载/修复/更新的统一入口（已内置 UAC 提权清单，右键「以管理员身份运行」或双击均会请求提权）。
 
@@ -15,9 +16,10 @@
 
 使用语言：C#
 
-如果需要强签名密钥：123456789
+### 强签名与测试证书
+项目使用自签名的**公开版测试证书** `公开版测试证书.pfx` 做 VSTO 清单签名，并用从同一证书导出的 `公开版测试密钥.snk`（仅私钥）做程序集强名称签名，因此 MSBuild 可在无人值守下完成签名、不会弹出密码输入框。这两个私有文件**不会上传到 GitHub**（已在 `.gitignore` 中排除）。自行编译前，需在本地用 `openssl` 重新生成同名证书与 snk（方法与指纹见 `.workbuddy/memory/2026-11-29.md`），或在 Visual Studio 项目属性中改用自己的证书。旧版临时证书 `PPT网页插件_TemporaryKey.pfx` / `PowerPointAddIn_TemporaryPublicKey.pfx` 仅作历史保留，已不再参与签名。
 
-强签名和原版（毕竟是我自己的证书和密钥）不一样，但仍可以自己修改编译（毕竟源码都给出来了）
+自签名证书和官方发布证书不同，因此强签名结果与原版不同；源码完全开放，可自行修改编译（旧测试证书密码曾是 123456789，新公开版证书为无密码 pfx + snk 组合）。
 
 ### 关于开源
 本项目完全免费开源，所有功能代码均已开放。
@@ -254,7 +256,7 @@ window.onPptAddinControl = function (evt) {
 4. 在 `ThisAddIn.BroadcastControlToOverlays` 中无需改动（会自动覆盖大屏与演讲者视图）。
 
 #### 调试与验证
-- 构建：双击 `build.bat`（默认 Release），同时产出插件、SetupManager 与便携版；产物在 `tmp\build\<配置>`，便携版在 `protable\`。
+- 构建：双击 `build.bat`（默认 Release），同时产出插件、SetupManager 与便携版；产物在 `tmp\build\<配置>`，便携版在 `protable\`，可直接分发的成品在 `编译好的成品\vsto安装包插件\` 与 `编译好的成品\Portable便携版\`。构建静默、无调试文件、无警告。
 - 诊断日志：`%LOCALAPPDATA%\PPT-Addin\webview.log`，记录 WebView2 初始化、导航、资源失败、JS 异常、控制桥与定位 DPI。
 - 版本确认：修改核心逻辑后请递增 `ThisAddIn.BuildMarker`，首次加载会弹出版本提示，便于确认 PowerPoint 加载的是新 DLL。
 - 便携版日志：`%LOCALAPPDATA%\PPT-Addin\portable.log`。互斥信号常量在 `VstoPortableSignal.cs` 与 `Portable/VstoSignal.cs` 两处，修改必须同步。

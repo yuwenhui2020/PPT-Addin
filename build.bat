@@ -3,7 +3,9 @@ setlocal EnableExtensions
 rem ---------------------------------------------------------------
 rem Quick build for PowerPointAddIn (VSTO / .NET Framework 4.6.2)
 rem Usage: build.bat [Debug|Release]     default: Release
-rem Build result is staged into tmp\build\<Configuration>
+rem 1) Build VSTO + SetupManager + portable silently (no pdb, no warnings)
+rem 2) Stage a clean package into tmp\build\<Configuration>
+rem 3) Refresh ready-to-ship folders: 编译好的成品\vsto安装包插件 and 编译好的成品\Portable便携版
 rem ---------------------------------------------------------------
 
 set "ROOT=%~dp0"
@@ -19,7 +21,11 @@ if /I not "%CONFIG%"=="Debug" if /I not "%CONFIG%"=="Release" (
 
 if not exist "%ROOT%\tmp" mkdir "%ROOT%\tmp" 2>nul
 
-echo [1/6] Locating MSBuild ...
+rem Common switches: no debug symbols, suppress warnings, quiet output.
+rem Real compile errors are still emitted and still fail the build via errorlevel.
+set "MSBUILD_ARGS=/t:Build /p:Configuration=%CONFIG% /p:DebugType=None /p:DebugSymbols=false /p:WarningLevel=0 /v:quiet /nologo"
+
+echo [1/7] Locating MSBuild ...
 set "MSBUILD="
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if exist "%VSWHERE%" (
@@ -43,7 +49,7 @@ if not defined MSBUILD (
 )
 echo       %MSBUILD%
 
-echo [2/6] Checking NuGet packages ...
+echo [2/7] Checking NuGet packages ...
 if not exist "%ROOT%\packages\Microsoft.Web.WebView2.1.0.3351.48\build\Microsoft.Web.WebView2.targets" (
   echo       Restoring missing packages ...
   set "NUGET="
@@ -64,7 +70,7 @@ if not exist "%ROOT%\packages\Microsoft.Web.WebView2.1.0.3351.48\build\Microsoft
   )
 )
 
-echo [3/6] Building %CONFIG% configuration ...
+echo [3/7] Building %CONFIG% configuration ...
 set "SLN="
 for /f "delims=" %%S in ('dir /b /a-d "%ROOT%\*.sln" 2^>nul') do (
   if not defined SLN set "SLN=%ROOT%\%%S"
@@ -73,36 +79,31 @@ if not defined SLN (
   echo [ERROR] No .sln file found in %ROOT%
   exit /b 1
 )
-rem AutoIncrementApplicationRevision is disabled so the build does not modify the tracked .csproj
-"%MSBUILD%" "%SLN%" /t:Build /p:Configuration=%CONFIG% /p:Platform="Any CPU" /p:AutoIncrementApplicationRevision=false /v:minimal /nologo /m
+"%MSBUILD%" "%SLN%" %MSBUILD_ARGS% /p:Platform="Any CPU" /p:AutoIncrementApplicationRevision=false /m
 if errorlevel 1 (
   echo [ERROR] Build failed.
   exit /b 1
 )
 
-echo [4/6] Building SetupManager (installer / uninstaller / updater) ...
+echo [4/7] Building SetupManager ...
 if exist "%ROOT%\SetupManager\SetupManager.csproj" (
-  "%MSBUILD%" "%ROOT%\SetupManager\SetupManager.csproj" /t:Build /p:Configuration=%CONFIG% /v:minimal /nologo
+  "%MSBUILD%" "%ROOT%\SetupManager\SetupManager.csproj" %MSBUILD_ARGS%
   if errorlevel 1 (
     echo [ERROR] SetupManager build failed.
     exit /b 1
   )
-) else (
-  echo       [!] SetupManager project not found, skipping.
 )
 
-echo [5/6] Building portable edition (no VSTO registration required) ...
+echo [5/7] Building portable edition ...
 if exist "%ROOT%\Portable\PPTAddinPortable.csproj" (
-  "%MSBUILD%" "%ROOT%\Portable\PPTAddinPortable.csproj" /t:Build /p:Configuration=%CONFIG% /v:minimal /nologo
+  "%MSBUILD%" "%ROOT%\Portable\PPTAddinPortable.csproj" %MSBUILD_ARGS%
   if errorlevel 1 (
     echo [ERROR] Portable build failed.
     exit /b 1
   )
-) else (
-  echo       [!] Portable project not found, skipping.
 )
 
-echo [6/6] Staging output into tmp\build\%CONFIG% ...
+echo [6/7] Staging clean output into tmp\build\%CONFIG% ...
 set "OUT=%ROOT%\bin\%CONFIG%\"
 if not exist "%OUT%PowerPointAddIn.dll" (
   echo [ERROR] Expected output not found: %OUT%PowerPointAddIn.dll
@@ -111,39 +112,62 @@ if not exist "%OUT%PowerPointAddIn.dll" (
 set "STAGE=%ROOT%\tmp\build\%CONFIG%"
 if exist "%STAGE%" rmdir /S /Q "%STAGE%"
 if not exist "%STAGE%" mkdir "%STAGE%"
-rem Keep the installer helpers from bin\Debug, then overlay the freshly built binaries
 if exist "%ROOT%\bin\Debug\" xcopy /Y /E /I /Q "%ROOT%\bin\Debug\*" "%STAGE%\" >nul
 xcopy /Y /E /I /Q "%OUT%*.*" "%STAGE%\" >nul
-rem SetupManager (install / uninstall / repair / A-B update) goes to package root
 if exist "%ROOT%\SetupManager\bin\%CONFIG%\SetupManager.exe" copy /Y "%ROOT%\SetupManager\bin\%CONFIG%\SetupManager.exe" "%STAGE%\" >nul
 if exist "%ROOT%\SetupManager\update.json.template" copy /Y "%ROOT%\SetupManager\update.json.template" "%STAGE%\update.json" >nul
-rem Portable edition lives in its own "protable" folder under pptaddin, so users can
-rem tell it apart from the VSTO-registered edition at a glance.
 set "PORTABLE_OUT=%ROOT%\Portable\bin\%CONFIG%\"
 if exist "%PORTABLE_OUT%PPTAddinPortable.exe" (
   if not exist "%STAGE%\protable" mkdir "%STAGE%\protable"
   xcopy /Y /E /I /Q "%PORTABLE_OUT%*.*" "%STAGE%\protable\" >nul
   if exist "%ROOT%\icon.ico" copy /Y "%ROOT%\icon.ico" "%STAGE%\protable\ico.ico" >nul
-  rem Config file lets users pick a custom WebView2 folder without reinstalling.
   if exist "%ROOT%\Portable\webview2-portable.config" copy /Y "%ROOT%\Portable\webview2-portable.config" "%STAGE%\protable\webview2-portable.config" >nul
-  rem Fixed-version WebView2 runtime is optional; when present, bundle a copy inside
-  rem protable so the portable edition works without any system WebView2 install.
   if exist "%ROOT%\WebView2Runtime" xcopy /Y /E /I /Q "%ROOT%\WebView2Runtime\*" "%STAGE%\protable\WebView2Runtime\" >nul
-) else (
-  echo       [!] Portable binary not found, protable folder skipped.
 )
-rem Universal COM registrar (PowerPoint + WPS) goes with the package
 if exist "%ROOT%\register-com-addin.bat" copy /Y "%ROOT%\register-com-addin.bat" "%STAGE%\" >nul
-rem Bundle available runtime installers under runtime\ so the offline installer works
 if not exist "%STAGE%\runtime" mkdir "%STAGE%\runtime"
 if exist "%ROOT%\packages\NDP462-KB3151800-x86-x64-AllOS-ENU.exe" copy /Y "%ROOT%\packages\NDP462-KB3151800-x86-x64-AllOS-ENU.exe" "%STAGE%\runtime\" >nul
 if exist "%ROOT%\bin\Debug\MicrosoftEdgeWebview2Setup.exe" copy /Y "%ROOT%\bin\Debug\MicrosoftEdgeWebview2Setup.exe" "%STAGE%\runtime\" >nul
-rem Portable WebView2 fixed-version runtime: bundle it when present so the package
-rem works on machines with no system WebView2 (esp. Win7/8/8.1 limited to 109).
 if exist "%ROOT%\WebView2Runtime" xcopy /Y /E /I /Q "%ROOT%\WebView2Runtime\*" "%STAGE%\WebView2Runtime\" >nul
+rem Remove the legacy standalone viewer folder copied from bin\Debug - it is not part of this add-in package.
+for /d %%D in ("%STAGE%\仅放映独立程序*") do rmdir /S /Q "%%D" >nul 2>&1
+rem Strip any debug symbol files leaked from bin\Debug or tooling.
+call :STRIP_DEBUG "%STAGE%"
+
+echo [7/7] Refreshing ready-to-ship folders under 编译好的成品 ...
+set "FINISHED=%ROOT%\编译好的成品"
+set "FIN_VSTO=%FINISHED%\vsto安装包插件"
+set "FIN_PORT=%FINISHED%\Portable便携版"
+if not exist "%FIN_VSTO%" mkdir "%FIN_VSTO%"
+if not exist "%FIN_PORT%" mkdir "%FIN_PORT%"
+call :CLEAR_DIR "%FIN_VSTO%"
+call :CLEAR_DIR "%FIN_PORT%"
+xcopy /Y /E /I /Q "%STAGE%\*" "%FIN_VSTO%\" >nul
+if exist "%FIN_VSTO%\protable" rmdir /S /Q "%FIN_VSTO%\protable" >nul 2>&1
+if exist "%STAGE%\protable" xcopy /Y /E /I /Q "%STAGE%\protable\*" "%FIN_PORT%\" >nul
+call :STRIP_DEBUG "%FIN_VSTO%"
+call :STRIP_DEBUG "%FIN_PORT%"
 
 echo.
-echo [OK] Build succeeded.
-echo      Binaries : %OUT%
-echo      Package  : %STAGE%
+echo [OK] Build succeeded - no debug files, warnings suppressed.
+echo      Binaries      : %OUT%
+echo      Package       : %STAGE%
+echo      Ready to ship : %FINISHED%
 exit /b 0
+
+:CLEAR_DIR
+setlocal
+set "D=%~1"
+for /f "delims=" %%P in ('dir /b /a-d "%D%" 2^>nul') do del /Q "%D%\%%P" >nul 2>&1
+for /d %%D in ("%D%\*") do rmdir /S /Q "%%D" >nul 2>&1
+endlocal
+goto :eof
+
+:STRIP_DEBUG
+setlocal
+set "D=%~1"
+for %%X in (pdb ilk idb) do (
+  for /f "delims=" %%P in ('dir /s /b "%D%\*.%%X" 2^>nul') do del /Q "%%P" >nul 2>&1
+)
+endlocal
+goto :eof
