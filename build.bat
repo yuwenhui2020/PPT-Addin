@@ -124,6 +124,8 @@ if exist "%PORTABLE_OUT%PPTAddinPortable.exe" (
   if not exist "%STAGE%\protable" mkdir "%STAGE%\protable"
   xcopy /Y /E /I /Q "%PORTABLE_OUT%*.*" "%STAGE%\protable\" >nul
   if exist "%ROOT%\icon.ico" copy /Y "%ROOT%\icon.ico" "%STAGE%\protable\ico.ico" >nul
+  rem Config file lets users pick a custom WebView2 folder without reinstalling.
+  if exist "%ROOT%\Portable\webview2-portable.config" copy /Y "%ROOT%\Portable\webview2-portable.config" "%STAGE%\protable\webview2-portable.config" >nul
   rem Fixed-version WebView2 runtime is optional; when present, bundle a copy inside
   rem protable so the portable edition works without any system WebView2 install.
   if exist "%ROOT%\WebView2Runtime" xcopy /Y /E /I /Q "%ROOT%\WebView2Runtime\*" "%STAGE%\protable\WebView2Runtime\" >nul

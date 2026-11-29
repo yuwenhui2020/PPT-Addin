@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Windows.Forms;
 
 namespace PPTAddinPortable
@@ -12,11 +13,17 @@ namespace PPTAddinPortable
     public partial class MainForm
     {
         private ToolStripMenuItem _autostartItem;
+        private ToolStripMenuItem _webView2Item;
 
         private void AddExtrasMenuItems(ContextMenuStrip menu)
         {
             menu.Items.Add(AppL10n.T("开启/关闭 Web 控制台", "Toggle Web console"), null,
                 (s, e) => ToggleWebConsole());
+
+            _webView2Item = new ToolStripMenuItem("WebView2 ...", null,
+                (s, e) => OpenWebView2Config());
+            menu.Items.Add(_webView2Item);
+            UpdateWebView2Status();
             _autostartItem = new ToolStripMenuItem(AppL10n.T("开机自启动", "Start with Windows"))
             {
                 CheckOnClick = true,
@@ -38,6 +45,56 @@ namespace PPTAddinPortable
                 _autostartItem.Checked = PortableAutoStart.IsEnabled();
             };
             menu.Items.Add(_autostartItem);
+        }
+
+        /// <summary>订阅运行时结果通知：放映一次后托盘菜单立即反映生效/回退。</summary>
+        internal void HookWebView2Reports()
+        {
+            WebView2RuntimeSettings.ReportChanged += () => UpdateWebView2Status();
+            UpdateWebView2Status();
+        }
+
+        public void UpdateWebView2Status()
+        {
+            try
+            {
+                string text = WebView2RuntimeSettings
+                    .Describe(AppL10n.CurrentLanguage == "zh")
+                    .Replace("\r", " ").Replace("\n", " ");
+                Action apply = () =>
+                {
+                    if (_webView2Item != null && !_webView2Item.IsDisposed)
+                        _webView2Item.Text = text;
+                };
+                if (IsHandleCreated && InvokeRequired) BeginInvoke(apply);
+                else apply();
+            }
+            catch { }
+        }
+
+        /// <summary>打开同目录配置文件（不存在时先写模板）；改动仅在重启便携版后生效。</summary>
+        public void OpenWebView2Config()
+        {
+            try
+            {
+                WebView2RuntimeSettings.EnsureConfigFile();
+                Process.Start(new ProcessStartInfo("notepad.exe", WebView2RuntimeSettings.ConfigPath)
+                {
+                    UseShellExecute = true
+                });
+                MessageBox.Show(this, AppL10n.T(
+                    "已打开配置文件。保存后请退出并重新启动便携版；下次放映时托盘菜单会显示生效或回退结果。\n",
+                    "Config file opened. Restart the portable edition after saving; the tray menu will show the result after the next show.\n")
+                    + WebView2RuntimeSettings.ConfigPath,
+                    "PPTAddin Portable", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                PortableTrace.WriteLine("[WebView2配置] 打开失败: " + ex.Message);
+                MessageBox.Show(this,
+                    AppL10n.T("打开配置文件失败：", "Failed to open config: ") + ex.Message,
+                    "PPTAddin Portable", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         public void ToggleWebConsole()

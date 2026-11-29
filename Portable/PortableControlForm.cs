@@ -23,7 +23,7 @@ namespace PPTAddinPortable
             FormBorderStyle = FormBorderStyle.FixedDialog;
             ShowInTaskbar = false;
 
-            _status.Left = 18; _status.Top = 16; _status.Width = 470; _status.Height = 40;
+            _status.Left = 18; _status.Top = 16; _status.Width = 470; _status.Height = 54;
             _status.Text = AppL10n.T("状态：正在检测 PowerPoint / WPS...", "Status: detecting PowerPoint / WPS...");
             Controls.Add(_status);
 
@@ -49,6 +49,13 @@ namespace PPTAddinPortable
                     "in both modes. When the VSTO add-in runs, portable overlays are suspended automatically.")
             };
             Controls.Add(hint);
+            RefreshStatus();
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            RefreshStatus();
         }
 
         private void AddButton(string text, int top, Action action)
@@ -76,7 +83,10 @@ namespace PPTAddinPortable
                 string vsto = VstoSignal.IsVstoRunning()
                     ? AppL10n.T("VSTO 插件运行中（便携版已暂停）", "VSTO add-in running (portable paused)")
                     : AppL10n.T("VSTO 插件未运行", "VSTO add-in not running");
-                _status.Text = AppL10n.T("状态：{0}", "Status: {0}", vsto);
+                string runtime = WebView2RuntimeSettings
+                    .Describe(AppL10n.CurrentLanguage == "zh")
+                    .Replace("\r", " ").Replace("\n", " ");
+                _status.Text = AppL10n.T("状态：{0}\nWebView2：{1}", "Status: {0}\nWebView2: {1}", vsto, runtime);
             }
             catch { }
         }

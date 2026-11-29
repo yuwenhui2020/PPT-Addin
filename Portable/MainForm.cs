@@ -80,6 +80,7 @@ namespace PPTAddinPortable
             Size = new Size(0, 0);
 
             InitializeTray();
+            HookWebView2Reports();
             // 注意：不要调用 SetProcessDPIAware()。PowerPoint/WPS 使用每监视器 DPI 感知 v2，
             // 强制系统级 DPI 感知会让跨屏覆盖层坐标被二次缩放（与 VSTO 版同一坑）。
             InitForegroundHook();
@@ -254,6 +255,7 @@ namespace PPTAddinPortable
             {
                 HideAllWebViews();
                 UpdateTrayStatus(AppL10n.T("放映已结束", "Slide show ended"));
+                UpdateWebView2Status();
             }));
         }
 
