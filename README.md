@@ -203,7 +203,8 @@ VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对�
   - **无条件交回 PPT**：`Esc`、`←`、`↑`、`→`、`↓`。无论网页是否正在输入，翻页与退出放映始终可用。
   - **交给网页**：所有字符输入、空格、回车、Tab、退格、输入法组字，以及 `Ctrl` / `Alt` 组合键（网页内复制粘贴照常可用）。
   - **按输入焦点决定**：`PageUp`、`PageDown`、`Home`、`End`——网页正在文本输入框（`input` / `textarea` / `contenteditable`）中时留给网页；否则交回 PPT，继续兼容发送 `PageUp` / `PageDown` 的翻页笔。
-- **原理**：订阅 WebView2 控制器的 `AcceleratorKeyPressed`，从扫描码还原虚拟键码；注入的焦点跟踪脚本通过 `postMessage` 上报网页当前是否有文本输入焦点。共享实现位于 `WebKeyHandoff.cs`，VSTO 与便携版同步生效。
+- **原理**：订阅 WebView2 控制器的 `AcceleratorKeyPressed`，直接使用事件自带的虚拟键码；交回时动态识别真正承载放映画面的 `screenClass` 全屏窗口（多屏取面积最大的观众席画布，避开演讲者视图小窗），并重建带正确扫描码与扩展键标志的标准键盘消息投递给它。注入的焦点跟踪脚本通过 `postMessage` 上报网页当前是否有文本输入焦点。共享实现位于 `WebKeyHandoff.cs`，VSTO 与便携版同步生效。
+- 找不到放映窗口时不会吞掉按键，方向键会保留给网页，避免“既没到 PPT 也没到网页”。
 - 诊断日志（`%LOCALAPPDATA%\PPT-Addin\webview.log` / `portable.log`）中可看到 `[按键接管] 输入焦点跟踪已注册`、`[按键接管] 订阅成功` 与 `[按键交回PPT] ... editing=0/1` 记录。
 
 ##### 7. 网页端接收同步控制（开发者可用）

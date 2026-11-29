@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -47,6 +48,8 @@ namespace PPTAddinCommon
         private const uint WM_SYSKEYUP = 0x0105;
 
         private const uint MAPVK_VSC_TO_VK_EX = 3;
+        private const uint MAPVK_VK_TO_VSC = 0;
+        private const int GA_ROOT = 2;
 
         // 注入到每个网页：上报当前 activeElement 是否为文本输入控件。
         // 只使用字符串常量匹配，避免引入 JSON 依赖；与网页自身脚本互不干扰。
@@ -83,6 +86,100 @@ namespace PPTAddinCommon
         [DllImport("user32.dll")]
         private static extern bool IsWindow(IntPtr hWnd);
 
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        /// <summary>
+        /// 解析真正承载放映画面的窗口（类名 screenClass）。
+        /// 传入的 OwnerHwnd 来自 COM SlideShowWindows[i].HWND，演讲者视图 / 换页 / 某些
+        /// PowerPoint 版本下它可能不是实际的放映画布，PostMessage 到它会被引擎忽略，
+        /// 表现为“方向键既没进网页也没进 PPT”。这里按以下顺序兜底：
+        /// 1) 传入句柄本身或其根祖先是 screenClass → 直接用；
+        /// 2) 否则枚举顶层可见窗口，取面积最大的 screenClass（真正的全屏放映画布）。
+        /// </summary>
+        private static IntPtr ResolveSlideshowWindow(IntPtr hint, Action<string> log)
+        {
+            // 始终选可见的、面积最大的 screenClass —— 即观众席的全屏放映画布。
+            // 演讲者视图虽然也是 screenClass，但面积更小；翻页键必须投给真正的放映画布。
+            IntPtr best = IntPtr.Zero;
+            long bestArea = 0;
+            try
+            {
+                EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                {
+                    if (!IsWindowVisible(hWnd) || !IsScreenClass(hWnd)) return true;
+                    RECT r;
+                    if (!GetWindowRect(hWnd, out r)) return true;
+                    long area = (long)Math.Max(0, r.Right - r.Left) * Math.Max(0, r.Bottom - r.Top);
+                    if (area > bestArea) { bestArea = area; best = hWnd; }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch (Exception ex)
+            {
+                if (log != null) log("[按键接管] 枚举放映窗口失败: " + ex.Message);
+            }
+            if (best != IntPtr.Zero) return best;
+
+            // 兜底：放映画布尚未枚举到时，退回传入句柄（或其根祖先）若为 screenClass。
+            if (hint != IntPtr.Zero && IsWindow(hint))
+            {
+                if (IsScreenClass(hint)) return hint;
+                IntPtr root = GetAncestor(hint, GA_ROOT);
+                if (root != IntPtr.Zero && IsScreenClass(root)) return root;
+            }
+            return IntPtr.Zero;
+        }
+
+        private static bool IsScreenClass(IntPtr hWnd)
+        {
+            try
+            {
+                StringBuilder sb = new StringBuilder(64);
+                GetClassName(hWnd, sb, sb.Capacity);
+                return string.Equals(sb.ToString(), "screenClass", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 重建标准 WM_KEYDOWN/WM_KEYUP 的 lParam：
+        /// bit0-15 重复次数=1，bit16-23 扫描码，bit24 扩展键标志，bit30 先前状态，bit31 抬键。
+        /// 不复用 WebView2 给的 KeyEventLParam（注入/远程桌面/部分输入法下扫描码为 0），
+        /// 确保 PowerPoint 一定能识别为真实的方向键 / ESC。
+        /// </summary>
+        private static IntPtr BuildKeyLParam(int vk, bool keyUp)
+        {
+            uint scan = MapVirtualKey((uint)vk, MAPVK_VK_TO_VSC);
+            // 方向键、翻页键、Home/End 属于扩展键，需置 bit24。
+            bool extended = vk == VK_LEFT || vk == VK_UP || vk == VK_RIGHT || vk == VK_DOWN ||
+                            vk == VK_PRIOR || vk == VK_NEXT || vk == VK_HOME || vk == VK_END;
+            uint lp = 1u | (scan << 16);
+            if (extended) lp |= 0x01000000u;
+            if (keyUp) lp |= 0xC0000000u;   // 先前按下 + 抬键
+            return new IntPtr(unchecked((int)lp));
+        }
+
         /// <summary>每个 WebView2 实例独立的按键状态（是否有文本输入焦点）。</summary>
         private sealed class KeyState
         {
@@ -113,7 +210,7 @@ namespace PPTAddinCommon
                         + " vk=" + (int)e.VirtualKey
                         + " editing=" + (_state.Editing ? "1" : "0"));
                     IntPtr hwnd = _getHwnd();
-                    bool handed = Handle(e, hwnd, _state.Editing);
+                    bool handed = Handle(e, hwnd, _state.Editing, _log);
                     if (handed && _log != null)
                     {
                         _log("[按键交回PPT] " + e.KeyEventKind + " hwnd=" + hwnd.ToInt64().ToString("X")
@@ -233,7 +330,7 @@ namespace PPTAddinCommon
         /// 返回 true 表示该键已被接管（交回 PPT）；false 表示留给网页。
         /// </summary>
         internal static bool Handle(CoreWebView2AcceleratorKeyPressedEventArgs e,
-            IntPtr slideshowHwnd, bool editing)
+            IntPtr slideshowHwnd, bool editing, Action<string> log = null)
         {
             if (e == null) return false;
 
@@ -248,18 +345,25 @@ namespace PPTAddinCommon
                 int fallbackScan = (unchecked((int)fallbackRaw) >> 16) & 0xFF;
                 vk = (int)MapVirtualKey((uint)fallbackScan, MAPVK_VSC_TO_VK_EX);
             }
-            long raw = e.KeyEventLParam;
 
             bool handoff = IsAlwaysSlideshowKey(vk) ||
                            (IsNavigationKey(vk) && !editing);
             if (!handoff) return false;
 
-            // 尽早声明已处理，阻止网页滚动 / 响应这些按键。
+            // 先解析真正承载放映的窗口。若连放映窗口都找不到，绝不能吞键：
+            // 否则按键既不到 PPT 也不到网页，表现为“方向键完全失灵”。
+            IntPtr target = ResolveSlideshowWindow(slideshowHwnd, log);
+            if (target == IntPtr.Zero || !IsWindow(target))
+            {
+                if (log != null) log("[按键接管] 未找到放映窗口，方向键保留给网页 vk=" + vk);
+                return false;
+            }
+
+            // 声明已处理，阻止网页滚动 / 响应这些按键。
             e.Handled = true;
 
-            // 放映窗口已关闭或句柄无效时不再转发（避免投递到错误窗口）。
-            if (slideshowHwnd == IntPtr.Zero || !IsWindow(slideshowHwnd)) return true;
-
+            bool keyUp = e.KeyEventKind == CoreWebView2KeyEventKind.KeyUp ||
+                         e.KeyEventKind == CoreWebView2KeyEventKind.SystemKeyUp;
             uint msg;
             switch (e.KeyEventKind)
             {
@@ -269,10 +373,18 @@ namespace PPTAddinCommon
                 default: msg = WM_KEYDOWN; break;
             }
 
+            IntPtr lParam = BuildKeyLParam(vk, keyUp);
             try
             {
-                // 原样转发 lParam，保留扫描码 / 扩展键 / 转换状态。
-                PostMessage(slideshowHwnd, msg, (IntPtr)vk, (IntPtr)raw);
+                // 投递到真正的 screenClass 放映画布，使用重建的标准 lParam。
+                // 同一按键给两个候选窗口各投一次是安全的（PowerPoint 只会处理属于它的那条），
+                // 这可兜住“传入句柄是演讲者视图 / 容器窗口”的情况。
+                PostMessage(target, msg, (IntPtr)vk, lParam);
+                if (target != slideshowHwnd && slideshowHwnd != IntPtr.Zero &&
+                    slideshowHwnd != target && IsWindow(slideshowHwnd))
+                {
+                    PostMessage(slideshowHwnd, msg, (IntPtr)vk, lParam);
+                }
             }
             catch
             {
