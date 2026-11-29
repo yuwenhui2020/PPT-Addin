@@ -3,7 +3,8 @@ tmp/
 
 # WorkBuddy local memory / agent data
 .workbuddy/
-
+公众号推文
+output
 # Local source backups created before risky edits
 _backup/
 
