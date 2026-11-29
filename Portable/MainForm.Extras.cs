@@ -164,7 +164,7 @@ namespace PPTAddinPortable
                 catch (Exception ex) { PortableTrace.WriteLine("[自启动] 面板设置失败: " + ex.Message); }
                 auto.Checked = PortableAutoStart.IsEnabled();
             };
-            Controls.Add(auto);
+            AddExtraControl(auto);
         }
     }
 }

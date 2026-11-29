@@ -28,6 +28,16 @@ namespace PPTAddinPortable
         private readonly Dictionary<int, WebBrowserForm> _presenterOverlays = new Dictionary<int, WebBrowserForm>();
         private bool _vstoRunning;
         private DateTime _lastSignalCheck = DateTime.MinValue;
+
+        // 同页显示缓存：放映监控每 200ms 触发一次，无变化时不再重复读 COM Shapes、
+        // 不再重写 Tags/解压 HTML，也不重复导航 WebView2，避免白屏闪烁与卡顿。
+        private int _cachedSlideKey = -1;
+        private WebContent _cachedContent;
+        private float _cachedShapeLeft, _cachedShapeTop, _cachedShapeWidth, _cachedShapeHeight;
+        private float _cachedSlideWidth, _cachedSlideHeight;
+        private string _lastPositionLog;
+        private readonly Dictionary<WebBrowserForm, Rectangle> _lastAppliedRects =
+            new Dictionary<WebBrowserForm, Rectangle>();
         private System.Windows.Forms.Timer _monitorTimer;
         private NotifyIcon _trayIcon;
         private ContextMenuStrip _trayMenu;
@@ -245,6 +255,8 @@ namespace PPTAddinPortable
 
         private void OnSlideShowNextSlide(PowerPoint.SlideShowWindow window)
         {
+            _cachedSlideKey = -1;
+            _cachedContent = null;
             if (_inSlideShow) BeginInvoke(new Action(() => ShowWebViewForCurrentSlide()));
         }
 
@@ -344,25 +356,37 @@ namespace PPTAddinPortable
             {
                 var slide = _pptApp.SlideShowWindows[1].View.Slide;
                 int slideKey = slide.SlideID;
-                try { PortableHost.PresentationFolder = slide.Parent.Path; } catch { }
 
                 DisposeAllExcept(slideKey, _audienceOverlays);
                 DisposeAllExcept(slideKey, _presenterOverlays);
 
-                PowerPoint.Shape webShape = null;
-                WebContent content = null;
-                int webWidth = 0, webHeight = 0;
-                foreach (PowerPoint.Shape shape in slide.Shapes)
+                if (slideKey != _cachedSlideKey)
                 {
-                    if (!IsWebViewPlaceholder(shape)) continue;
-                    webShape = shape;
-                    content = ReadWebContent(shape);
-                    webWidth = ParseTagInt(shape, "WebViewWidth", (int)shape.Width);
-                    webHeight = ParseTagInt(shape, "WebViewHeight", (int)shape.Height);
-                    break;
+                    // 仅切换幻灯片时读取一次 COM 标签与几何，同页后续轮询直接复用。
+                    _cachedSlideKey = slideKey;
+                    _cachedContent = null;
+                    try { PortableHost.PresentationFolder = slide.Parent.Path; } catch { }
+                    try
+                    {
+                        _cachedSlideWidth = slide.Parent.PageSetup.SlideWidth;
+                        _cachedSlideHeight = slide.Parent.PageSetup.SlideHeight;
+                    }
+                    catch { _cachedSlideWidth = 0; _cachedSlideHeight = 0; }
+
+                    foreach (PowerPoint.Shape shape in slide.Shapes)
+                    {
+                        if (!IsWebViewPlaceholder(shape)) continue;
+                        _cachedContent = ReadWebContent(shape);
+                        _cachedShapeLeft = shape.Left;
+                        _cachedShapeTop = shape.Top;
+                        _cachedShapeWidth = shape.Width;
+                        _cachedShapeHeight = shape.Height;
+                        break;
+                    }
                 }
 
-                if (webShape == null)
+                var content = _cachedContent;
+                if (content == null)
                 {
                     DisposeOverlay(slideKey, _audienceOverlays);
                     DisposeOverlay(slideKey, _presenterOverlays);
@@ -379,10 +403,12 @@ namespace PPTAddinPortable
                 {
                     try
                     {
-                        var form = GetOrCreateOverlay(slideKey, window.Value, content, webWidth, webHeight);
+                        var form = GetOrCreateOverlay(slideKey, window.Value, content,
+                            (int)_cachedShapeWidth, (int)_cachedShapeHeight);
                         Action attach = () => form.SetAsOverlayWindow(window.Key);
                         if (form.InvokeRequired) form.Invoke(attach); else attach();
-                        PositionWebView(form, webShape, slide, window.Key);
+                        PositionWebView(form, _cachedShapeLeft, _cachedShapeTop, _cachedShapeWidth,
+                            _cachedShapeHeight, _cachedSlideWidth, _cachedSlideHeight, window.Key);
                     }
                     catch (Exception ex)
                     {
@@ -415,13 +441,12 @@ namespace PPTAddinPortable
         /// 与 VSTO 版 PositionWebView 一致：以放映窗口客户区在桌面上的物理像素原点 + 等比居中映射
         /// 计算占位符位置，不额外乘 DPI 缩放；过渡期沿用上一次有效几何；最后裁剪到虚拟桌面。
         /// </summary>
-        private void PositionWebView(WebBrowserForm form, PowerPoint.Shape shape, PowerPoint.Slide slide, IntPtr hwnd)
+        private void PositionWebView(WebBrowserForm form, float shapeLeft, float shapeTop,
+            float shapeWidth, float shapeHeight, float slideWidth, float slideHeight, IntPtr hwnd)
         {
             try
             {
                 if (!IsWindow(hwnd)) return;
-                float slideWidth = slide.Parent.PageSetup.SlideWidth;
-                float slideHeight = slide.Parent.PageSetup.SlideHeight;
 
                 POINT origin = new POINT { X = 0, Y = 0 };
                 bool gotOrigin = false;
@@ -446,10 +471,10 @@ namespace PPTAddinPortable
                     float scale = Math.Min(clientW / slideWidth, clientH / slideHeight);
                     float offsetX = (clientW - slideWidth * scale) / 2f;
                     float offsetY = (clientH - slideHeight * scale) / 2f;
-                    left = originX + (int)Math.Round(offsetX + shape.Left * scale);
-                    top = originY + (int)Math.Round(offsetY + shape.Top * scale);
-                    width = (int)Math.Round(shape.Width * scale);
-                    height = (int)Math.Round(shape.Height * scale);
+                    left = originX + (int)Math.Round(offsetX + shapeLeft * scale);
+                    top = originY + (int)Math.Round(offsetY + shapeTop * scale);
+                    width = (int)Math.Round(shapeWidth * scale);
+                    height = (int)Math.Round(shapeHeight * scale);
                     if (width < 1) width = 1;
                     if (height < 1) height = 1;
                     form.LastGoodLeft = left; form.LastGoodTop = top;
@@ -479,15 +504,26 @@ namespace PPTAddinPortable
                     if (monitor != IntPtr.Zero) GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, out dpiX, out dpiY);
                 }
                 catch { }
-                PortableTrace.WriteLine(string.Format(
-                    "[定位] DPI={0}x{1} 客户区={2}x{3} 绝对位置=({4},{5}) 尺寸={6}x{7}",
-                    dpiX, dpiY, (int)clientW, (int)clientH, left, top, width, height));
+                // 同一页每 200ms 都会重新对齐窗口；位置不变时不再写日志，避免刷屏拖慢放映。
+                string signature = string.Format("{0}x{1}@{2},{3} {4}x{5}", dpiX, dpiY, left, top, width, height);
+                if (!string.Equals(signature, _lastPositionLog, StringComparison.Ordinal))
+                {
+                    _lastPositionLog = signature;
+                    PortableTrace.WriteLine(string.Format(
+                        "[定位] DPI={0}x{1} 客户区={2}x{3} 绝对位置=({4},{5}) 尺寸={6}x{7}",
+                        dpiX, dpiY, (int)clientW, (int)clientH, left, top, width, height));
+                }
 
                 Action apply = () =>
                 {
+                    Rectangle target = new Rectangle(left, top, width, height);
+                    Rectangle previous;
+                    if (form.Visible && _lastAppliedRects.TryGetValue(form, out previous) && previous == target)
+                        return;
                     if (!form.Visible) form.Visible = true;
                     SetWindowPos(form.Handle, HWND_TOPMOST, left, top, width, height,
                         SWP_SHOWWINDOW | SWP_NOACTIVATE);
+                    _lastAppliedRects[form] = target;
                 };
                 if (form.InvokeRequired) form.Invoke(apply); else apply();
             }
@@ -513,18 +549,19 @@ namespace PPTAddinPortable
             return false;
         }
 
-        private static void DisposeAllExcept(int slideKey, Dictionary<int, WebBrowserForm> dict)
+        private void DisposeAllExcept(int slideKey, Dictionary<int, WebBrowserForm> dict)
         {
             var keys = new List<int>(dict.Keys);
             foreach (int key in keys)
                 if (key != slideKey) DisposeOverlay(key, dict);
         }
 
-        private static void DisposeOverlay(int slideKey, Dictionary<int, WebBrowserForm> dict)
+        private void DisposeOverlay(int slideKey, Dictionary<int, WebBrowserForm> dict)
         {
             WebBrowserForm form;
             if (!dict.TryGetValue(slideKey, out form)) return;
             dict.Remove(slideKey);
+            try { _lastAppliedRects.Remove(form); } catch { }
             try { if (!form.IsDisposed) { form.Hide(); form.Dispose(); } } catch { }
         }
 
@@ -542,7 +579,7 @@ namespace PPTAddinPortable
             HideAllIn(_presenterOverlays);
         }
 
-        private static void DisposeAllIn(Dictionary<int, WebBrowserForm> dict)
+        private void DisposeAllIn(Dictionary<int, WebBrowserForm> dict)
         {
             var keys = new List<int>(dict.Keys);
             foreach (int key in keys) DisposeOverlay(key, dict);
