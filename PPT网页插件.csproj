@@ -300,8 +300,8 @@
       <DependentUpon>WebViewPanel.cs</DependentUpon>
     </EmbeddedResource>
     <None Include="packages.config" />
-    <None Include="公开版测试证书.pfx" />
-    <None Include="公开版测试密钥.snk" />
+    <None Include="PPT网页插件发行版.pfx" />
+    <None Include="PPT网页插件发行版密钥.snk" />
     <None Include="Properties\Settings.settings">
       <Generator>SettingsSingleFileGenerator</Generator>
       <LastGenOutput>Settings.Designer.cs</LastGenOutput>
@@ -364,10 +364,10 @@
     <SignManifests>true</SignManifests>
   </PropertyGroup>
   <PropertyGroup>
-    <ManifestKeyFile>公开版测试证书.pfx</ManifestKeyFile>
+    <ManifestKeyFile>PPT网页插件发行版.pfx</ManifestKeyFile>
   </PropertyGroup>
   <PropertyGroup>
-    <ManifestCertificateThumbprint>4106334A0412605F4619841C5FD77C821EB4AC85</ManifestCertificateThumbprint>
+    <ManifestCertificateThumbprint>9103B9B6C4F2912D34433C79DF48C846866AE576</ManifestCertificateThumbprint>
   </PropertyGroup>
   <PropertyGroup>
     <StartupObject />
@@ -376,7 +376,7 @@
     <SignAssembly>true</SignAssembly>
   </PropertyGroup>
   <PropertyGroup>
-    <AssemblyOriginatorKeyFile>公开版测试密钥.snk</AssemblyOriginatorKeyFile>
+    <AssemblyOriginatorKeyFile>PPT网页插件发行版密钥.snk</AssemblyOriginatorKeyFile>
   </PropertyGroup>
   <!-- Include the build rules for a C# project. -->
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

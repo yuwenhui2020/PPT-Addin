@@ -31,8 +31,11 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
-# Public test signing certificate - do not upload
+# Private release signing certificate/key - never upload
+PPT网页插件发行版.pfx
+PPT网页插件发行版密钥.snk
 公开版测试证书.pfx
+公开版测试密钥.snk
 *.pfx
 *.snk
 
