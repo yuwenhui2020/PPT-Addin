@@ -148,6 +148,10 @@ call :CLEAR_DIR "%FIN_PORT%"
 xcopy /Y /E /I /Q "%STAGE%\*" "%FIN_VSTO%\" >nul
 if exist "%FIN_VSTO%\protable" rmdir /S /Q "%FIN_VSTO%\protable" >nul 2>&1
 if exist "%STAGE%\protable" xcopy /Y /E /I /Q "%STAGE%\protable\*" "%FIN_PORT%\" >nul
+if errorlevel 1 (
+  echo [ERROR] Failed to refresh portable package. Close PPTAddinPortable.exe and retry.
+  exit /b 1
+)
 call :STRIP_DEBUG "%FIN_VSTO%"
 call :STRIP_DEBUG "%FIN_PORT%"
 

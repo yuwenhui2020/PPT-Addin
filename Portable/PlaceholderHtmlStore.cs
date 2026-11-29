@@ -160,14 +160,15 @@ namespace PPTAddinPortable
             if (shape == null) return;
             try
             {
-                var tags = shape.Tags;
-                for (int i = tags.Count; i >= 1; i--)
+                var tags = OfficeComRetry.Run(() => shape.Tags, "Shape.Tags");
+                int count = OfficeComRetry.Run(() => tags.Count, "Tags.Count");
+                for (int i = count; i >= 1; i--)
                 {
-                    string name = tags.Name(i);
+                    string name = OfficeComRetry.Run(() => tags.Name(i), "Tags.Name");
                     if (!string.IsNullOrEmpty(name) &&
                         name.StartsWith("WEBVIEWHTML", StringComparison.OrdinalIgnoreCase))
                     {
-                        tags.Delete(name);
+                        OfficeComRetry.Run(() => tags.Delete(name), "Tags.Delete");
                     }
                 }
             }
@@ -186,14 +187,16 @@ namespace PPTAddinPortable
             if (shape == null || string.IsNullOrEmpty(name)) return;
             try
             {
-                var tags = shape.Tags;
-                for (int i = tags.Count; i >= 1; i--)
+                var tags = OfficeComRetry.Run(() => shape.Tags, "Shape.Tags");
+                int count = OfficeComRetry.Run(() => tags.Count, "Tags.Count");
+                for (int i = count; i >= 1; i--)
                 {
-                    if (string.Equals(tags.Name(i), name, StringComparison.OrdinalIgnoreCase))
-                        tags.Delete(tags.Name(i));
+                    string oldName = OfficeComRetry.Run(() => tags.Name(i), "Tags.Name");
+                    if (string.Equals(oldName, name, StringComparison.OrdinalIgnoreCase))
+                        OfficeComRetry.Run(() => tags.Delete(oldName), "Tags.Delete");
                 }
                 if (!string.IsNullOrEmpty(value))
-                    tags.Add(name.ToUpperInvariant(), value);
+                    OfficeComRetry.Run(() => tags.Add(name.ToUpperInvariant(), value), "Tags.Add");
             }
             catch (Exception ex)
             {
@@ -205,7 +208,7 @@ namespace PPTAddinPortable
         public static string GetTag(Shape shape, string name)
         {
             if (shape == null || string.IsNullOrEmpty(name)) return null;
-            try { return shape.Tags[name]; }
+            try { return OfficeComRetry.Run(() => shape.Tags[name], "Tags.Item"); }
             catch { return null; }
         }
 

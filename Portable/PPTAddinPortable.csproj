@@ -91,6 +91,7 @@
     <Compile Include="AppL10n.cs" />
     <Compile Include="PortableTrace.cs" />
     <Compile Include="PlaceholderHtmlStore.cs" />
+    <Compile Include="ComRetry.cs" />
     <Compile Include="WebBrowserForm.cs" />
     <Compile Include="WebBrowserForm.Designer.cs" />
     <Compile Include="PortableHost.cs" />
@@ -119,5 +120,26 @@
       <LogicalName>PPTAddinPortable.WebConsole.index.html</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
+  <!-- WebView2 Core.dll loads WebView2Loader.dll from runtimes\win-<arch>\native.
+       Importing the NuGet .targets alone is not enough for this legacy project:
+       copy the three native loaders explicitly so a portable folder is complete. -->
+  <ItemGroup>
+    <None Include="..\packages\Microsoft.Web.WebView2.1.0.3351.48\runtimes\win-x86\native\WebView2Loader.dll">
+      <Link>runtimes\win-x86\native\WebView2Loader.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\packages\Microsoft.Web.WebView2.1.0.3351.48\runtimes\win-x64\native\WebView2Loader.dll">
+      <Link>runtimes\win-x64\native\WebView2Loader.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\packages\Microsoft.Web.WebView2.1.0.3351.48\runtimes\win-arm64\native\WebView2Loader.dll">
+      <Link>runtimes\win-arm64\native\WebView2Loader.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <!-- WebView2 native loader (runtimes\win-x64\native\WebView2Loader.dll etc.).
+       Without this import the portable exe cannot detect ANY WebView2 runtime,
+       even when the system Evergreen runtime is installed. -->
+  <Import Project="..\packages\Microsoft.Web.WebView2.1.0.3351.48\build\Microsoft.Web.WebView2.targets" Condition="Exists('..\packages\Microsoft.Web.WebView2.1.0.3351.48\build\Microsoft.Web.WebView2.targets')" />
 </Project>

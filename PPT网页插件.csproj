@@ -245,6 +245,7 @@
     </Compile>
     <Compile Include="FirewallHelper.cs" />
     <Compile Include="PlaceholderHtmlStore.cs" />
+    <Compile Include="ComRetry.cs" />
     <Compile Include="WebViewCodeEditorForm.cs">
       <SubType>Form</SubType>
     </Compile>

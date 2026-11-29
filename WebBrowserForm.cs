@@ -470,8 +470,12 @@ namespace PowerPointAddIn
             }
             if (string.IsNullOrWhiteSpace(runtimeVer))
             {
+                string detail = string.IsNullOrEmpty(_lastRuntimeDetectError) ? "" : " 检测详情：" + _lastRuntimeDetectError;
+                string hint = IsLoaderMissing(_lastRuntimeDetectError)
+                    ? "检测到 WebView2Loader.dll 加载失败：请确认程序目录完整（便携版需解压全部文件，含 runtimes 子目录）。"
+                    : "请安装系统 WebView2，或在设置中指定固定版运行时目录。";
                 throw new Exception("未检测到可用的 WebView2 运行时（系统运行时缺失，且自定义/便携目录不可用）。"
-                    + "请安装系统 WebView2，或在设置中指定固定版运行时目录。");
+                    + hint + detail);
             }
 
             PowerPointAddIn.ThisAddIn.WriteTrace($"[环境] 开始创建 WebView2 环境, 数据目录={appDataPath}, 运行时={runtimeVer}, 目录={browserFolder ?? "(系统)"}, 参数={args}");
@@ -505,8 +509,19 @@ namespace PowerPointAddIn
             return env;
         }
 
+        private static string _lastRuntimeDetectError;
+
+        private static bool IsLoaderMissing(string error)
+        {
+            if (string.IsNullOrEmpty(error)) return false;
+            return error.IndexOf("WebView2Loader", StringComparison.OrdinalIgnoreCase) >= 0
+                || error.IndexOf("0x8007007E", StringComparison.OrdinalIgnoreCase) >= 0
+                || error.IndexOf("找不到指定的模块", StringComparison.Ordinal) >= 0;
+        }
+
         private static string TryRuntimeVersion(string folder)
         {
+            _lastRuntimeDetectError = null;
             try
             {
                 return Microsoft.Web.WebView2.Core.CoreWebView2Environment
@@ -514,6 +529,7 @@ namespace PowerPointAddIn
             }
             catch (Exception ex)
             {
+                _lastRuntimeDetectError = (folder ?? "系统") + ": " + ex.Message;
                 PowerPointAddIn.ThisAddIn.WriteTrace($"[环境] 查询运行时版本失败({(folder ?? "系统")}): {ex.Message}");
                 return null;
             }

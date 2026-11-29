@@ -593,11 +593,13 @@ namespace PowerPointAddIn
         {
             try
             {
-                var slide = Application.ActiveWindow.View.Slide;
-                var shapes = slide.Shapes;
+                var slide = OfficeComRetry.Run(() => Application.ActiveWindow.View.Slide, "ActiveWindow.View.Slide");
+                var shapes = OfficeComRetry.Run(() => slide.Shapes, "Slide.Shapes");
 
-                var shape = shapes.AddShape(MsoAutoShapeType.msoShapeRectangle, 0, 0, width, height);
-                shape.Name = "WebViewContainer_" + Guid.NewGuid().ToString();
+                var shape = OfficeComRetry.Run(
+                    () => shapes.AddShape(MsoAutoShapeType.msoShapeRectangle, 0, 0, width, height),
+                    "Shapes.AddShape");
+                OfficeComRetry.Run(() => { shape.Name = "WebViewContainer_" + Guid.NewGuid().ToString(); }, "Shape.Name");
 
                 // URL 使用大小写安全编码保存；HTML 以压缩+Base32 分片保存在形状 Tag 中。
                 PlaceholderHtmlStore.SetUrl(shape, url);
@@ -605,13 +607,16 @@ namespace PowerPointAddIn
                 PlaceholderHtmlStore.SetTag(shape, "WebViewWidth", width.ToString());
                 PlaceholderHtmlStore.SetTag(shape, "WebViewHeight", height.ToString());
 
-                shape.Fill.ForeColor.RGB = System.Drawing.Color.LightGray.ToArgb() & 0xFFFFFF;
-                shape.Fill.Visible = MsoTriState.msoTrue;
-                shape.Line.ForeColor.RGB = System.Drawing.Color.DarkGray.ToArgb() & 0xFFFFFF;
-                shape.Line.Visible = false;
-                shape.Line.Weight = 1.00f;
+                OfficeComRetry.Run(() =>
+                {
+                    shape.Fill.ForeColor.RGB = System.Drawing.Color.LightGray.ToArgb() & 0xFFFFFF;
+                    shape.Fill.Visible = MsoTriState.msoTrue;
+                    shape.Line.ForeColor.RGB = System.Drawing.Color.DarkGray.ToArgb() & 0xFFFFFF;
+                    shape.Line.Visible = false;
+                    shape.Line.Weight = 1.00f;
+                }, "Shape formatting");
 
-                if (_isInSlideShow && Application.SlideShowWindows.Count > 0)
+                if (_isInSlideShow && OfficeComRetry.Run(() => Application.SlideShowWindows.Count, "SlideShowWindows.Count") > 0)
                 {
                     RemoveBySlideId(_activeWebViews, slide.SlideID);
                     var webForm = new WebBrowserForm();

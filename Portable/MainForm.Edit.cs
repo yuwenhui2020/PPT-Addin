@@ -45,16 +45,16 @@ namespace PPTAddinPortable
             if (_pptApp == null) return null;
             try
             {
-                if (_inSlideShow && _pptApp.SlideShowWindows.Count > 0)
+                if (_inSlideShow && OfficeComRetry.Run(() => _pptApp.SlideShowWindows.Count, "SlideShowWindows.Count") > 0)
                 {
-                    var window = _pptApp.SlideShowWindows[1];
+                    var window = OfficeComRetry.Run(() => _pptApp.SlideShowWindows[1], "SlideShowWindows[1]");
                     try { hostHwnd = new IntPtr(window.HWND); } catch { }
-                    return window.View.Slide;
+                    return OfficeComRetry.Run(() => window.View.Slide, "SlideShowWindow.View.Slide");
                 }
-                var active = _pptApp.ActiveWindow;
+                var active = OfficeComRetry.Run(() => _pptApp.ActiveWindow, "Application.ActiveWindow");
                 if (active == null) return null;
                 try { hostHwnd = new IntPtr(active.HWND); } catch { }
-                return active.View.Slide;
+                return OfficeComRetry.Run(() => active.View.Slide, "ActiveWindow.View.Slide");
             }
             catch { return null; }
         }
@@ -131,23 +131,29 @@ namespace PPTAddinPortable
         {
             try
             {
-                var shape = slide.Shapes.AddShape(Mso.MsoAutoShapeType.msoShapeRectangle, 0, 0, width, height);
-                shape.Name = "WebViewContainer_" + Guid.NewGuid().ToString();
+                var shapes = OfficeComRetry.Run(() => slide.Shapes, "Slide.Shapes");
+                var shape = OfficeComRetry.Run(
+                    () => shapes.AddShape(Mso.MsoAutoShapeType.msoShapeRectangle, 0, 0, width, height),
+                    "Shapes.AddShape");
+                OfficeComRetry.Run(() => { shape.Name = "WebViewContainer_" + Guid.NewGuid().ToString(); }, "Shape.Name");
 
                 PlaceholderHtmlStore.SetUrl(shape, MakeRelativeWebViewUrl(url) ?? url);
                 PlaceholderHtmlStore.WriteHtml(shape, html);
                 PlaceholderHtmlStore.SetTag(shape, "WebViewWidth", width.ToString());
                 PlaceholderHtmlStore.SetTag(shape, "WebViewHeight", height.ToString());
 
-                shape.Fill.ForeColor.RGB = Color.LightGray.ToArgb() & 0xFFFFFF;
-                shape.Fill.Visible = Mso.MsoTriState.msoTrue;
-                shape.Line.ForeColor.RGB = Color.DarkGray.ToArgb() & 0xFFFFFF;
-                shape.Line.Visible = Mso.MsoTriState.msoFalse;
-                shape.Line.Weight = 1.00f;
+                OfficeComRetry.Run(() =>
+                {
+                    shape.Fill.ForeColor.RGB = Color.LightGray.ToArgb() & 0xFFFFFF;
+                    shape.Fill.Visible = Mso.MsoTriState.msoTrue;
+                    shape.Line.ForeColor.RGB = Color.DarkGray.ToArgb() & 0xFFFFFF;
+                    shape.Line.Visible = Mso.MsoTriState.msoFalse;
+                    shape.Line.Weight = 1.00f;
+                }, "Shape formatting");
 
                 if (_inSlideShow)
                 {
-                    int key = slide.SlideID;
+                    int key = OfficeComRetry.Run(() => slide.SlideID, "Slide.SlideID");
                     DisposeOverlay(key, _audienceOverlays);
                     DisposeOverlay(key, _presenterOverlays);
                     ShowWebViewForCurrentSlide();
