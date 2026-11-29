@@ -17,30 +17,35 @@ namespace PPTAddinCommon
     /// 2) PageUp / PageDown / Home / End —— 网页正处于文本输入焦点（input/textarea/
     ///    contenteditable）时留给网页滚动/编辑；否则交回 PPT，兼容发送 PageUp/PageDown
     ///    的翻页笔。
-    /// 3) 字符、空格、回车、Tab、退格、输入法组合 —— 一律留给网页。这些键本来就不进入
-    ///    AcceleratorKeyPressed，这里也不做任何拦截。
+    /// 3) 字符、空格、回车、Tab、退格、输入法组合 —— 一律留给网页。
     ///
-    /// 根因：WebView2 获得焦点后吞掉全部按键，放映窗口收不到翻页键；旧实现的白名单过宽，
-    /// 把 PageUp/PageDown/Home/End 也无条件交回 PPT，导致网页内编辑/滚动失效。
+    /// ==== 关键修复（失焦翻页）====
+    /// 旧实现用 PostMessage 把按键投递到 screenClass 放映窗口。但真机决定性实验证明：
+    /// 当放映窗口【不在前台】时（真实用户点击网页后，WebView2 持有键盘焦点、放映窗口失焦），
+    /// PowerPoint 会忽略 PostMessage 的 WM_KEYDOWN，页码纹丝不动 —— 这正是“方向键既没进
+    /// 网页也没进 PPT”的根因。之前的验证脚本每次按键前都强制 activate(show)，恰好掩盖了它。
     ///
-    /// 实现要点：
-    /// - 事件在 CoreWebView2Controller 上，WinForms 控件未公开该控制器，用反射取得；
-    /// - 委托必须用 Delegate.CreateDelegate 生成与事件完全匹配的 EventHandler&lt;T&gt;；
-    /// - 虚拟键码直接用事件自带的 VirtualKey（就是 Win32 VK 码），扫描码映射仅作回退；
-    ///   CoreWebView2Key 枚举值不是 Win32 VK，不能强转；
-    /// - 网页输入焦点状态由注入脚本通过 postMessage 上报，宿主按 WebView 实例分别保存。
+    /// 新实现优先调用 PowerPoint COM 的 SlideShowView 方法（Next/Previous/First/Last/Exit）：
+    ///   - 不依赖放映窗口是否在前台；
+    ///   - 不抢走网页焦点（网页仍可继续输入字符）；
+    ///   - 真机验证失焦下 Next/Previous/First/Last/Exit 全部有效。
+    /// PostMessage 仅作为 COM 不可用时的兜底。
+    ///
+    /// 只在 WebView2 获得焦点时才会收到 AcceleratorKeyPressed；焦点在放映窗口时按键本就
+    /// 直接进入 PPT，因此 COM 交回与 PPT 原生处理天然互斥，不会重复翻页。
+    /// COM 动作只在 KeyDown 触发一次，KeyUp 只吞键不翻页，避免翻两页。
     /// </summary>
     internal static class WebKeyHandoff
     {
-        private const int VK_ESCAPE = 0x1B;
-        private const int VK_PRIOR = 0x21;   // PageUp
-        private const int VK_NEXT = 0x22;    // PageDown
-        private const int VK_END = 0x23;
-        private const int VK_HOME = 0x24;
-        private const int VK_LEFT = 0x25;
-        private const int VK_UP = 0x26;
-        private const int VK_RIGHT = 0x27;
-        private const int VK_DOWN = 0x28;
+        internal const int VK_ESCAPE = 0x1B;
+        internal const int VK_PRIOR = 0x21;   // PageUp
+        internal const int VK_NEXT = 0x22;    // PageDown
+        internal const int VK_END = 0x23;
+        internal const int VK_HOME = 0x24;
+        internal const int VK_LEFT = 0x25;
+        internal const int VK_UP = 0x26;
+        internal const int VK_RIGHT = 0x27;
+        internal const int VK_DOWN = 0x28;
 
         private const uint WM_KEYDOWN = 0x0100;
         private const uint WM_KEYUP = 0x0101;
@@ -51,8 +56,14 @@ namespace PPTAddinCommon
         private const uint MAPVK_VK_TO_VSC = 0;
         private const int GA_ROOT = 2;
 
+        /// <summary>
+        /// 宿主提供的“放映动作”回调：输入虚拟键码，执行对应的 PowerPoint COM 翻页/退出，
+        /// 返回 true 表示执行成功。VSTO 用 Globals.ThisAddIn.Application，便携版用
+        /// PortableHost.Application。返回 false 时降级到 PostMessage。
+        /// </summary>
+        internal delegate bool SlideShowAction(int vk);
+
         // 注入到每个网页：上报当前 activeElement 是否为文本输入控件。
-        // 只使用字符串常量匹配，避免引入 JSON 依赖；与网页自身脚本互不干扰。
         private const string FocusScript = @"
 (function () {
     if (window.__pptaddinFocusBridgeInstalled) return;
@@ -110,17 +121,11 @@ namespace PPTAddinCommon
         }
 
         /// <summary>
-        /// 解析真正承载放映画面的窗口（类名 screenClass）。
-        /// 传入的 OwnerHwnd 来自 COM SlideShowWindows[i].HWND，演讲者视图 / 换页 / 某些
-        /// PowerPoint 版本下它可能不是实际的放映画布，PostMessage 到它会被引擎忽略，
-        /// 表现为“方向键既没进网页也没进 PPT”。这里按以下顺序兜底：
-        /// 1) 传入句柄本身或其根祖先是 screenClass → 直接用；
-        /// 2) 否则枚举顶层可见窗口，取面积最大的 screenClass（真正的全屏放映画布）。
+        /// 解析真正承载放映画面的窗口（类名 screenClass）。COM 成功时不会走到这里，
+        /// 仅供 PostMessage 兜底路径使用。
         /// </summary>
         private static IntPtr ResolveSlideshowWindow(IntPtr hint, Action<string> log)
         {
-            // 始终选可见的、面积最大的 screenClass —— 即观众席的全屏放映画布。
-            // 演讲者视图虽然也是 screenClass，但面积更小；翻页键必须投给真正的放映画布。
             IntPtr best = IntPtr.Zero;
             long bestArea = 0;
             try
@@ -141,7 +146,6 @@ namespace PPTAddinCommon
             }
             if (best != IntPtr.Zero) return best;
 
-            // 兜底：放映画布尚未枚举到时，退回传入句柄（或其根祖先）若为 screenClass。
             if (hint != IntPtr.Zero && IsWindow(hint))
             {
                 if (IsScreenClass(hint)) return hint;
@@ -163,20 +167,16 @@ namespace PPTAddinCommon
         }
 
         /// <summary>
-        /// 重建标准 WM_KEYDOWN/WM_KEYUP 的 lParam：
-        /// bit0-15 重复次数=1，bit16-23 扫描码，bit24 扩展键标志，bit30 先前状态，bit31 抬键。
-        /// 不复用 WebView2 给的 KeyEventLParam（注入/远程桌面/部分输入法下扫描码为 0），
-        /// 确保 PowerPoint 一定能识别为真实的方向键 / ESC。
+        /// 重建标准 WM_KEYDOWN/WM_KEYUP 的 lParam（PostMessage 兜底路径用）。
         /// </summary>
         private static IntPtr BuildKeyLParam(int vk, bool keyUp)
         {
             uint scan = MapVirtualKey((uint)vk, MAPVK_VK_TO_VSC);
-            // 方向键、翻页键、Home/End 属于扩展键，需置 bit24。
             bool extended = vk == VK_LEFT || vk == VK_UP || vk == VK_RIGHT || vk == VK_DOWN ||
                             vk == VK_PRIOR || vk == VK_NEXT || vk == VK_HOME || vk == VK_END;
             uint lp = 1u | (scan << 16);
             if (extended) lp |= 0x01000000u;
-            if (keyUp) lp |= 0xC0000000u;   // 先前按下 + 抬键
+            if (keyUp) lp |= 0xC0000000u;
             return new IntPtr(unchecked((int)lp));
         }
 
@@ -192,12 +192,15 @@ namespace PPTAddinCommon
         private sealed class KeyHandlerHolder
         {
             private readonly Func<IntPtr> _getHwnd;
+            private readonly SlideShowAction _slideAction;
             private readonly Action<string> _log;
             private readonly KeyState _state;
 
-            internal KeyHandlerHolder(Func<IntPtr> getHwnd, Action<string> log, KeyState state)
+            internal KeyHandlerHolder(Func<IntPtr> getHwnd, SlideShowAction slideAction,
+                Action<string> log, KeyState state)
             {
                 _getHwnd = getHwnd;
+                _slideAction = slideAction;
                 _log = log;
                 _state = state;
             }
@@ -210,28 +213,20 @@ namespace PPTAddinCommon
                         + " vk=" + (int)e.VirtualKey
                         + " editing=" + (_state.Editing ? "1" : "0"));
                     IntPtr hwnd = _getHwnd();
-                    bool handed = Handle(e, hwnd, _state.Editing, _log);
-                    if (handed && _log != null)
-                    {
-                        _log("[按键交回PPT] " + e.KeyEventKind + " hwnd=" + hwnd.ToInt64().ToString("X")
-                             + " editing=" + (_state.Editing ? "1" : "0")
-                             + " lparam=0x" + e.KeyEventLParam.ToString("X"));
-                    }
+                    bool handed = Handle(e, hwnd, _state.Editing, _slideAction, _log);
                 }
                 catch { }
             }
         }
 
-        // 事件委托会持有 holder，这里再保留一份强引用，双重保险防止 GC 回收。
         private static readonly System.Collections.Generic.List<KeyHandlerHolder> Holders =
             new System.Collections.Generic.List<KeyHandlerHolder>();
 
         /// <summary>
-        /// WebView2 初始化完成后调用。core 可为 null（此时不做输入焦点跟踪，
-        /// PageUp/PageDown/Home/End 按“无输入焦点”处理，仍交回 PPT 以兼容翻页笔）。
+        /// WebView2 初始化完成后调用。slideAction 由宿主提供（可为 null，此时仅用 PostMessage）。
         /// </summary>
         internal static void Attach(WebView2 webView, CoreWebView2 core,
-            Func<IntPtr> getSlideshowHwnd, Action<string> log)
+            Func<IntPtr> getSlideshowHwnd, SlideShowAction slideAction, Action<string> log)
         {
             if (webView == null) return;
 
@@ -255,7 +250,6 @@ namespace PPTAddinCommon
                                 StringComparison.OrdinalIgnoreCase) >= 0;
                         }
                     };
-                    // 异步注册即可；首次导航前完成的脚本会在每个页面自动执行。
                     core.AddScriptToExecuteOnDocumentCreatedAsync(FocusScript);
                     if (log != null) log("[按键接管] 输入焦点跟踪已注册");
                 }
@@ -281,13 +275,14 @@ namespace PPTAddinCommon
                     return;
                 }
 
-                var holder = new KeyHandlerHolder(getSlideshowHwnd, log, state);
+                var holder = new KeyHandlerHolder(getSlideshowHwnd, slideAction, log, state);
                 MethodInfo method = typeof(KeyHandlerHolder).GetMethod("OnKey",
                     BindingFlags.Instance | BindingFlags.NonPublic);
                 Delegate handler = Delegate.CreateDelegate(evt.EventHandlerType, holder, method);
                 evt.AddEventHandler(controller, handler);
                 Holders.Add(holder);
-                if (log != null) log("[按键接管] 订阅成功");
+                if (log != null) log("[按键接管] 订阅成功(COM翻页="
+                    + (slideAction != null ? "启用" : "未启用") + ")");
             }
             catch (Exception ex)
             {
@@ -330,17 +325,14 @@ namespace PPTAddinCommon
         /// 返回 true 表示该键已被接管（交回 PPT）；false 表示留给网页。
         /// </summary>
         internal static bool Handle(CoreWebView2AcceleratorKeyPressedEventArgs e,
-            IntPtr slideshowHwnd, bool editing, Action<string> log = null)
+            IntPtr slideshowHwnd, bool editing, SlideShowAction slideAction, Action<string> log = null)
         {
             if (e == null) return false;
 
-            // 关键：事件自带的 VirtualKey 本身就是 Windows 虚拟键码（WM_KEYDOWN 的 wParam）。
-            // 不要从 KeyEventLParam 的扫描码二次映射：注入式按键 / 远程桌面 / 某些输入法
-            // 产生的 lParam 扫描码可能是 0，映射后会得到 vk=0，导致所有功能键被误判为网页键。
+            // 事件自带的 VirtualKey 本身就是 Windows 虚拟键码（WM_KEYDOWN 的 wParam）。
             int vk = (int)e.VirtualKey;
             if (vk == 0)
             {
-                // 极少数旧版运行时 VirtualKey 缺失时，才回退到扫描码映射。
                 long fallbackRaw = e.KeyEventLParam;
                 int fallbackScan = (unchecked((int)fallbackRaw) >> 16) & 0xFF;
                 vk = (int)MapVirtualKey((uint)fallbackScan, MAPVK_VSC_TO_VK_EX);
@@ -350,8 +342,36 @@ namespace PPTAddinCommon
                            (IsNavigationKey(vk) && !editing);
             if (!handoff) return false;
 
-            // 先解析真正承载放映的窗口。若连放映窗口都找不到，绝不能吞键：
-            // 否则按键既不到 PPT 也不到网页，表现为“方向键完全失灵”。
+            bool keyUp = e.KeyEventKind == CoreWebView2KeyEventKind.KeyUp ||
+                         e.KeyEventKind == CoreWebView2KeyEventKind.SystemKeyUp;
+
+            // ---- 首选：PowerPoint COM 直接翻页（失焦下仍有效，不抢焦点） ----
+            // 仅在 KeyDown 触发一次；KeyUp 只吞键，避免 COM 翻两页。
+            if (!keyUp && slideAction != null)
+            {
+                bool comOk = false;
+                try { comOk = slideAction(vk); }
+                catch (Exception ex)
+                {
+                    if (log != null) log("[按键接管] COM翻页异常: " + ex.Message);
+                }
+                if (comOk)
+                {
+                    e.Handled = true;
+                    if (log != null) log("[按键交回PPT] COM翻页成功 vk=" + vk
+                        + " editing=" + (editing ? "1" : "0"));
+                    return true;
+                }
+                if (log != null) log("[按键接管] COM翻页不可用，降级PostMessage vk=" + vk);
+            }
+            else if (keyUp && slideAction != null)
+            {
+                // KeyDown 已由 COM 处理（或降级投递）；KeyUp 吞掉即可，不能再翻一页。
+                e.Handled = true;
+                return true;
+            }
+
+            // ---- 兜底：PostMessage 到 screenClass 放映画布 ----
             IntPtr target = ResolveSlideshowWindow(slideshowHwnd, log);
             if (target == IntPtr.Zero || !IsWindow(target))
             {
@@ -359,11 +379,7 @@ namespace PPTAddinCommon
                 return false;
             }
 
-            // 声明已处理，阻止网页滚动 / 响应这些按键。
             e.Handled = true;
-
-            bool keyUp = e.KeyEventKind == CoreWebView2KeyEventKind.KeyUp ||
-                         e.KeyEventKind == CoreWebView2KeyEventKind.SystemKeyUp;
             uint msg;
             switch (e.KeyEventKind)
             {
@@ -376,9 +392,6 @@ namespace PPTAddinCommon
             IntPtr lParam = BuildKeyLParam(vk, keyUp);
             try
             {
-                // 投递到真正的 screenClass 放映画布，使用重建的标准 lParam。
-                // 同一按键给两个候选窗口各投一次是安全的（PowerPoint 只会处理属于它的那条），
-                // 这可兜住“传入句柄是演讲者视图 / 容器窗口”的情况。
                 PostMessage(target, msg, (IntPtr)vk, lParam);
                 if (target != slideshowHwnd && slideshowHwnd != IntPtr.Zero &&
                     slideshowHwnd != target && IsWindow(slideshowHwnd))
@@ -386,10 +399,10 @@ namespace PPTAddinCommon
                     PostMessage(slideshowHwnd, msg, (IntPtr)vk, lParam);
                 }
             }
-            catch
-            {
-                // 转发失败不应影响放映；用户仍可用演讲者视图按钮翻页。
-            }
+            catch { }
+            if (log != null) log("[按键交回PPT] PostMessage vk=" + vk
+                + " hwnd=" + target.ToInt64().ToString("X")
+                + " lparam=0x" + lParam.ToInt64().ToString("X"));
             return true;
         }
     }

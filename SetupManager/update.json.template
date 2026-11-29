@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0.9",
-  "url": "https://github.com/yuwenhui2020/PPT-Addin/releases/download/v1.0.0.9/PPTAddin-VSTO-v1.0.0.9.zip",
+  "version": "1.0.0.10",
+  "url": "https://github.com/yuwenhui2020/PPT-Addin/releases/download/v1.0.0.10/PPTAddin-VSTO-v1.0.0.10.zip",
   "sha256": "请填写更新包 ZIP 的 SHA256（小写十六进制）",
   "notes": "更新说明（中英文均可，安装管理工具会原样显示）"
 }

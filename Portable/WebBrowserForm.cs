@@ -349,6 +349,51 @@ namespace PPTAddinPortable
             }
             base.Dispose(disposing);
         }
+        /// <summary>
+        /// 通过 PowerPoint COM 直接执行放映动作（翻页/退出）。
+        /// 真机实验证明：放映窗口失焦时 PostMessage 的按键会被忽略，唯有 COM 调用有效，
+        /// 且 COM 不抢走 WebView2 的键盘焦点，网页仍可继续输入。
+        /// 返回 true 表示成功执行，false 表示当前无放映或 COM 不可用（调用方降级到 PostMessage）。
+        /// </summary>
+        private static bool ExecuteSlideShowAction(int vk)
+        {
+            try
+            {
+                var app = PortableHost.Application;
+                if (app == null || app.SlideShowWindows.Count == 0) return false;
+                var view = app.SlideShowWindows[1].View;
+                switch (vk)
+                {
+                    case PPTAddinCommon.WebKeyHandoff.VK_ESCAPE:
+                        view.Exit();
+                        break;
+                    case PPTAddinCommon.WebKeyHandoff.VK_RIGHT:
+                    case PPTAddinCommon.WebKeyHandoff.VK_DOWN:
+                    case PPTAddinCommon.WebKeyHandoff.VK_NEXT:     // PageDown
+                        view.Next();
+                        break;
+                    case PPTAddinCommon.WebKeyHandoff.VK_LEFT:
+                    case PPTAddinCommon.WebKeyHandoff.VK_UP:
+                    case PPTAddinCommon.WebKeyHandoff.VK_PRIOR:    // PageUp
+                        view.Previous();
+                        break;
+                    case PPTAddinCommon.WebKeyHandoff.VK_HOME:
+                        view.First();
+                        break;
+                    case PPTAddinCommon.WebKeyHandoff.VK_END:
+                        view.Last();
+                        break;
+                    default:
+                        return false;
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public void SetAsOverlayWindow(IntPtr parentHandle)
         {
             // 作为“拥有者窗口(owner)”附加到放映窗口，而不是 WS_CHILD 子窗口：
@@ -666,9 +711,11 @@ namespace PPTAddinPortable
 
                 // ESC 与方向键无条件交回放映窗口；PageUp/PageDown/Home/End 仅在网页
                 // 没有文本输入焦点时交回（兼容翻页笔），字符/空格/回车/输入法留给网页。
+                // 失焦时 PostMessage 会被 PowerPoint 忽略，改用 COM 直接翻页（见 ExecuteSlideShowAction）。
                 PPTAddinCommon.WebKeyHandoff.Attach(
                     webView21, core,
                     () => OwnerHwnd,
+                    vk => ExecuteSlideShowAction(vk),
                     msg => PortableTrace.WriteLine(msg));
 
                 // 进程崩溃/无响应：“资源加载失败”的常见根因之一，必须捕获
