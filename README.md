@@ -6,20 +6,20 @@
 
 编译环境：Visual Studio 2022，目标框架 **.NET Framework 4.6.2**（已由 4.8 下调，兼容更多老系统）。
 
-命令行快速构建：双击 `build.bat`（默认 Release），也可执行 `build.bat Debug`。**运行完 `build.bat` 即自动生成 `编译好的成品\`，内分 `vsto安装包插件\`（VSTO 安装包）与 `Portable便携版\`（免注册便携版）两个可直接分发的目录**，每次构建都会清空并刷新它们。
+命令行快速构建：双击 `build.bat`（默认 Release），也可执行 `build.bat Debug`。**运行完 `build.bat` 即自动生成 `编译好的成品\`，内分 `vsto安装包插件\`（VSTO 安装包）与 `Portable便携版\`（免注册便携版）两个可直接分发的目录，同时在 `编译好的成品\` 根目录生成带版本号的 ZIP 压缩包**（`PPTAddin-VSTO-v<版本>.zip`、`PPTAddinPortable-v<版本>.zip`，以及固定名 `PPTAddinPortable.zip`，版本号取自仓库根目录 `version.md`），每次构建都会清空并刷新它们。这些 ZIP 可直接上传 GitHub Releases，供安装工具内的「便携版下载」面板获取。
 
-脚本会自动定位 MSBuild、在缺失时还原 NuGet 包，同时编译 **VSTO 插件**、**安装管理工具 SetupManager** 与 **免注册便携版 PPTAddinPortable**，并把完整可部署包整理到 `tmp\build\<配置>`；该目录不会提交到 GitHub。构建全程静默：**不生成任何 `.pdb`/`.ilk`/`.idb` 调试文件、不在程序集中嵌入调试路径、抑制编译警告**（真正的编译错误仍会中断构建）。便携版产物单独放在包内 `protable\` 目录，与 VSTO 版清晰区分。
+脚本会自动定位 MSBuild、在缺失时还原 NuGet 包，同时编译 **VSTO 插件**、**安装工具 `安装工具.exe`（源码工程仍为 SetupManager）** 与 **免注册便携版 PPTAddinPortable**，并把完整可部署包整理到 `tmp\build\<配置>`；该目录不会提交到 GitHub。构建全程静默：**不生成任何 `.pdb`/`.ilk`/`.idb` 调试文件、不在程序集中嵌入调试路径、抑制编译警告**（真正的编译错误仍会中断构建）。便携版产物单独放在包内 `protable\` 目录，与 VSTO 版清晰区分。
 
-构建产物包内的 `SetupManager.exe` 是安装/卸载/修复/更新的统一入口（已内置 UAC 提权清单，右键「以管理员身份运行」或双击均会请求提权）。
+构建产物包内的 `安装工具.exe` 是安装/卸载/修复/更新与便携版下载的统一入口（已内置 UAC 提权清单，右键「以管理员身份运行」或双击均会请求提权）。
 
 主要用到的东西：WebView2
 
 使用语言：C#
 
-### 强签名与测试证书
-项目使用自签名的**公开版测试证书** `公开版测试证书.pfx` 做 VSTO 清单签名，并用从同一证书导出的 `公开版测试密钥.snk`（仅私钥）做程序集强名称签名，因此 MSBuild 可在无人值守下完成签名、不会弹出密码输入框。这两个私有文件**不会上传到 GitHub**（已在 `.gitignore` 中排除）。自行编译前，需在本地用 `openssl` 重新生成同名证书与 snk（方法与指纹见 `.workbuddy/memory/2026-11-29.md`），或在 Visual Studio 项目属性中改用自己的证书。旧版临时证书 `PPT网页插件_TemporaryKey.pfx` / `PowerPointAddIn_TemporaryPublicKey.pfx` 仅作历史保留，已不再参与签名。
+### 强签名与发行版证书
+项目使用自签名证书 **`PPT网页插件发行版`**（`CN=PPT网页插件发行版, O=PPTAddin, OU=发行版, C=CN`）做 VSTO 清单签名：`PPT网页插件发行版.pfx` 用于清单签名，`PPT网页插件发行版密钥.snk` 是同一 RSA 私钥导出的 CAPI PRIVATEKEYBLOB，用于程序集强名称签名。pfx 不带密码，MSBuild 可无人值守完成签名、不会弹出密码输入框。两者**不会上传到 GitHub**（已在 `.gitignore` 中排除）；当前证书 SHA1 指纹为 `9103B9B6C4F2912D34433C79DF48C846866AE576`，需与 `PPT网页插件.csproj` 的 `ManifestCertificateThumbprint` 保持一致。自行编译时可在本地重新生成同名证书与 snk（生成脚本见 `tmp/gen_release_cert.py`，该目录不入库），或在 Visual Studio 项目属性中改用自己的证书。旧证书 `PPT网页插件_TemporaryKey.pfx` / `PowerPointAddIn_TemporaryPublicKey.pfx` / `公开版测试证书.pfx` 仅作历史保留，已不再参与签名。
 
-自签名证书和官方发布证书不同，因此强签名结果与原版不同；源码完全开放，可自行修改编译（旧测试证书密码曾是 123456789，新公开版证书为无密码 pfx + snk 组合）。
+自签名证书和官方发布证书不同，因此强签名结果与原版不同；源码完全开放，可自行修改编译。
 
 ### 关于开源
 本项目完全免费开源，所有功能代码均已开放。
@@ -73,7 +73,7 @@ wps ppt和ms office powerpoint的支持
 ### 配置此插件
 ##### 安装（图形安装管理工具，推荐）
 点击[下载页](https://github.com/yuwenhui2020/PPT-Addin/releases)下载最新的 PowerPointAddIn.zip 并解压，
-双击 `SetupManager.exe`（会自动请求管理员权限）。界面功能：
+双击 `安装工具.exe`（会自动请求管理员权限）。界面功能：
 
 - **安装**：把插件复制到 `D:\Program Files\PPTAddin\slots\A`（**默认盘符已改为 D**，避免教学机 C 盘自动还原导致升级丢失；D 盘不可用时自动回退），自动写注册表（PowerPoint + WPS）、初始化 Web 控制台端口（8887-8892 的 urlacl 与防火墙）、注册「添加/删除程序」条目；同时把便携版部署到同目录的 `protable\`。安装目录可点「浏览」自由选择，其余相对路径保持不变。
 - **修复**：先注销再完整重装（保留已装运行库），适合插件加载异常时使用。
@@ -92,6 +92,14 @@ wps ppt和ms office powerpoint的支持
   - **便携内置（固定版）**：把固定版本 CAB 解包到插件目录的 `WebView2Runtime\`，同时同步到 A/B 两槽——**不写注册表、不依赖系统运行时**，适合无网络/受限环境或 Win7/8/8.1。支持粘贴 Microsoft Update Catalog 的 CAB 下载地址，或点“选择本地CAB”直接选已下载的包。
 - **下载控制**：实时显示下载速度（KB/s 或 MB/s）、已下载大小、进度条与阶段说明；可 **暂停 / 继续 / 取消**。已下载部分保存在 `.partial` 文件，支持 HTTP Range **断点续传**；完成后校验 SHA256（如提供），校验通过才原子落地。
 - **便携版分发**：`build.bat` 会自动把项目根目录 `WebView2Runtime\` 目录打进分发包（如存在）。接收方无需安装系统 WebView2，插件会自动优先加载包内固定版。部署时会自动执行 `icacls` 授权（ALL APPLICATION PACKAGES 等，微软对固定版的强制要求）。
+
+##### 便携版 GitHub 下载（安装工具内）
+安装工具新增「便携版下载（GitHub）」面板，版本管理方式与 AhoChatA 一致：
+
+- **版本检查**：点「检查版本」后经 gh-proxy 读取本仓库 `version.md`，用分段数值比较判断是否有新版（缺失段按 -1 计，`1.0 < 1.0.0 < 1.10`）；同时读取 `release.md` 显示更新说明。gh-proxy 返回 GitHub blob 页面时会自动清洗 HTML 提取文件内容；离线或读取失败时静默提示，不影响安装/卸载。
+- **下载地址**：自动生成 `https://gh-proxy.org/https://github.com/yuwenhui2020/PPT-Addin/releases/download/v<版本>/PPTAddinPortable-v<版本>.zip`，可在文本框中手工修改；“GitHub 发布页”按钮直达 Releases。
+- **ZIP 下载**：复用可暂停下载器（实时速度/进度、断点续传），压缩包落地 `%LOCALAPPDATA%\PPT-Addin\downloads\`，「打开下载目录」可直接查看。下载完解压即用，无需 VSTO 注册。
+- **发布者操作**：`build.bat` 每次构建都会按 `version.md` 的版本号生成 `PPTAddinPortable-v<版本>.zip`（含 `protable` 全部文件与 WebView2 目录），把它连同更新的 `version.md` / `release.md` 上传到同名 GitHub Release 即可；版本比较逻辑会自动提示接收方更新。
 
 ##### WebView2 运行时选择（减少安装耗时 / 使用现成运行时）
 为避免每次部署都下载安装 WebView2，两版都支持直接使用现成的固定版运行时目录，并在放映后给出明确结果：
@@ -136,7 +144,7 @@ VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对�
 - 安装目录采用双槽结构：`slots\A` 与 `slots\B`，`current.txt` 记录当前激活槽。
 - 点「检查更新」时从 GitHub 读取 `update.json`（版本清单），有新版本则把更新包下载并校验 SHA256 后解压到**非激活槽**，再切换指针与注册表 Manifest。正在放映的 PowerPoint 仍使用旧槽文件，**不会因覆盖正在使用的 DLL 而崩溃**；下次启动 PowerPoint 才加载新版本，全程无干扰。
 - 若新版异常，点「回滚到另一槽」即可瞬间切回上一个版本。
-- 发布者维护版本清单：把构建产物打包为 ZIP，计算其 SHA256，按 `update.json.template` 填写 `version` / `url` / `sha256` / `notes`，上传到 GitHub 仓库根目录即可。客户端读取失败（离线/网络错误）会静默跳过，不打扰用户，且每天最多自动检查一次。
+- 发布者维护版本清单：`build.bat` 已自动生成带版本号的 ZIP；按 `update.json.template` 填写 `version` / `url` / `sha256` / `notes`，上传到 GitHub 仓库根目录即可。同时更新根目录 `version.md` / `release.md`，并把 `PPTAddinPortable-v<版本>.zip` 传到同名 Release，供安装工具的「便携版下载」面板使用。客户端读取失败（离线/网络错误）会静默跳过，不打扰用户，且每天最多自动检查一次。
 
 也可以手动更新：把新版文件复制到安装目录覆盖，或重新运行安装。
 ### 使用 - 插入网页与内置 HTML
@@ -193,7 +201,7 @@ VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对�
 - **稳定性修复**：Web 控制台监听线程改为带退出标志的安全循环，消除空引用自旋；远程翻页/点击/状态查询统一封送回 STA 主线程，规避跨线程 COM 调用引起的闪退；标签解析、二维码位图、WebSocket、临时文件等资源问题均已修复。
 - **WPS 兼容**：网页覆盖层按 SlideID 管理，COM 对象引用不稳定时也不会重复创建；新增通用 COM 加载项注册脚本 `register-com-addin.bat`。
 - **构建**：`build.bat` 一键构建，产物自动归集到 `tmp\build\<配置>`。
-- **安装管理工具**：新增 net462 WinForms 程序 `SetupManager.exe`，集成安装/卸载/修复、UAC 提权、安装目录可选、注册表写入（PowerPoint + WPS）、Web 控制台端口初始化、A/B 无干扰更新与一键回滚，并提供中英双语（识别系统语言）。
+- **安装管理工具**：新增 net462 WinForms 程序 `安装工具.exe`（源码工程 SetupManager），集成安装/卸载/修复、UAC 提权、安装目录可选、注册表写入（PowerPoint + WPS）、Web 控制台端口初始化、A/B 无干扰更新、GitHub 便携版 ZIP 下载与一键回滚，并提供中英双语（识别系统语言）。
 - **插件双语**：Ribbon、任务窗格标题与 Web 控制台文案支持中英双语，与安装管理工具共用语言偏好。
 - **Win7 兼容**：针对 WebView2 在旧系统上 109 版本上限做自动检测与提示。
 - **WebView2 下载管理**：新增可暂停/继续/取消的下载器，实时显示速度与进度、支持断点续传与 SHA256 校验；新增系统 Evergreen 与便携固定版两种安装方式，便携版随包分发、不依赖系统运行时（详见“WebView2 运行时管理”一节）。
@@ -223,7 +231,10 @@ VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对�
 | `WebView2Runtime/` | 两套便携固定版目录（Win7_109 / Win7Plus）与 `extract-cab.bat` 解包授权脚本。 |
 | `Portable/WebView2RuntimeSettings.cs` | 便携版同目录配置文件解析（auto/custom/system）与回退结果记录。 |
 | `Portable/webview2-portable.config` | 便携版运行时配置文件，构建时复制到 `protable\`。 |
-| `icon.ico` | 项目统一图标（蓝紫边框 + 浏览器窗口 + 幻灯片图表 + 代码/播放徽标），含 16–256 七种尺寸，作为 SetupManager.exe、PPTAddinPortable.exe 的程序图标与便携版托盘图标。 |
+| `SetupManager/*.cs` | `安装工具.exe` 全部源码：安装/卸载/修复、A/B 更新、WebView2 下载、GitHub 便携版下载。 |
+| `SetupManager/PortableUpdater.cs` | GitHub `version.md`/`release.md` 读取（gh-proxy + HTML 兜底）、版本比较、Releases ZIP 地址构造与下载。 |
+| `version.md` / `release.md` | 仓库根目录的当前版本号与发行说明，供安装工具检查更新与 build.bat 命名 ZIP。 |
+| `icon.ico` | 项目统一图标（蓝紫边框 + 浏览器窗口 + 幻灯片图表 + 代码/播放徽标），含 16–256 七种尺寸，作为 `安装工具.exe`、PPTAddinPortable.exe 的程序图标与便携版托盘图标。 |
 
 #### 占位符存储格式（形状 Tag）
 | Tag 名称 | 含义 |
@@ -256,7 +267,7 @@ window.onPptAddinControl = function (evt) {
 4. 在 `ThisAddIn.BroadcastControlToOverlays` 中无需改动（会自动覆盖大屏与演讲者视图）。
 
 #### 调试与验证
-- 构建：双击 `build.bat`（默认 Release），同时产出插件、SetupManager 与便携版；产物在 `tmp\build\<配置>`，便携版在 `protable\`，可直接分发的成品在 `编译好的成品\vsto安装包插件\` 与 `编译好的成品\Portable便携版\`。构建静默、无调试文件、无警告。
+- 构建：双击 `build.bat`（默认 Release），同时产出插件、`安装工具.exe` 与便携版，并按 `version.md` 生成发布用 ZIP；产物在 `tmp\build\<配置>`，便携版在 `protable\`，可直接分发的成品在 `编译好的成品\vsto安装包插件\`、`编译好的成品\Portable便携版\` 与 `编译好的成品\PPTAddin*.zip`。构建静默、无调试文件、无警告。
 - 诊断日志：`%LOCALAPPDATA%\PPT-Addin\webview.log`，记录 WebView2 初始化、导航、资源失败、JS 异常、控制桥与定位 DPI。
 - 版本确认：修改核心逻辑后请递增 `ThisAddIn.BuildMarker`，首次加载会弹出版本提示，便于确认 PowerPoint 加载的是新 DLL。
 - 便携版日志：`%LOCALAPPDATA%\PPT-Addin\portable.log`。互斥信号常量在 `VstoPortableSignal.cs` 与 `Portable/VstoSignal.cs` 两处，修改必须同步。
@@ -264,7 +275,7 @@ window.onPptAddinControl = function (evt) {
 - 运行时选择协议：`WebView2RuntimeSettings.Select()` 返回 browserExecutableFolder（null 表示系统）；`RecordOutcome()` 持久化/广播结果。修改两套实现（VSTO 与 Portable）时必须保持 `mode`、目录名和回退语义一致。
 
 #### 程序图标
-`icon.ico` 是项目统一图标：蓝紫圆角边框内嵌白色浏览器窗口，窗口中是橙色幻灯片图表，底部为代码（`</>`）与绿色播放徽标，寓意"在幻灯片放映中实时呈现网页并可编辑/控制"。含 16、24、32、48、64、128、256 共七种尺寸，保证从小托盘到大图标都清晰。它同时作为 `SetupManager.exe`、`PPTAddinPortable.exe` 的窗口/任务栏图标，以及便携版系统托盘图标；构建时由 `build.bat` 复制到 `protable\ico.ico`。VSTO 插件为库程序（无独立 exe），不嵌入图标。
+`icon.ico` 是项目统一图标：蓝紫圆角边框内嵌白色浏览器窗口，窗口中是橙色幻灯片图表，底部为代码（`</>`）与绿色播放徽标，寓意"在幻灯片放映中实时呈现网页并可编辑/控制"。含 16、24、32、48、64、128、256 共七种尺寸，保证从小托盘到大图标都清晰。它同时作为 `安装工具.exe`、`PPTAddinPortable.exe` 的窗口/任务栏图标，以及便携版系统托盘图标；构建时由 `build.bat` 复制到 `protable\ico.ico`。VSTO 插件为库程序（无独立 exe），不嵌入图标。
 
 ### 免责声明
 本产品使用MIT开源协议，承诺**永远免费和无广告，以最精简的形式出现在大家眼中**
