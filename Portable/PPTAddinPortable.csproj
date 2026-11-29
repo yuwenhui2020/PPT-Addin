@@ -98,6 +98,7 @@
     <Compile Include="WebControl.cs" />
     <Compile Include="MainForm.Extras.cs" />
     <Compile Include="PortableAutoStart.cs" />
+    <Compile Include="WebView2RuntimeSettings.cs" />
     <Compile Include="MainForm.cs" />
     <Compile Include="MainForm.Edit.cs" />
     <Compile Include="WebViewCodeEditorForm.cs" />

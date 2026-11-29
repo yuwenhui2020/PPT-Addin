@@ -456,39 +456,76 @@ namespace PPTAddinPortable
             //   导致懒加载分块被截断（表现为 ERR_CACHE_READ_FAILURE）。
             string args = "--disable-web-security --allow-file-access-from-files --disable-cache --disable-http2";
 
-            // 可选：若随程序附带了“固定版本”运行时（详见 ResolveBrowserExecutableFolder），
-            // 优先使用它，彻底摆脱对目标电脑系统运行时的依赖。
-            string browserFolder = ResolveBrowserExecutableFolder();
-
-            // 预检：确认能找到可用的 WebView2 运行时（系统或附带目录）。
-            // 很多“装了也起不来”的机器，其实是系统运行时缺失 / 被组策略禁用 / 版本过低，
-            // 这里提前明确报错，避免静默白屏。
-            string runtimeVer = null;
-            try
+            // 运行时选择：VSTO 读注册表设置（系统 / 用户自定义固定版）；
+            // 便携版读 exe 同目录 webview2-portable.config（auto/custom/system）。
+            var selection = WebView2RuntimeSettings.Select();
+            string browserFolder = selection.Folder;
+            string runtimeVer = TryRuntimeVersion(browserFolder);
+            if (string.IsNullOrWhiteSpace(runtimeVer) && browserFolder != null)
             {
-                runtimeVer = Microsoft.Web.WebView2.Core.CoreWebView2Environment
-                    .GetAvailableBrowserVersionString(browserFolder);
-            }
-            catch (Exception verEx)
-            {
-                PortableTrace.WriteLine($"[环境] 查询可用运行时版本失败: {verEx.Message}");
+                // 选择阶段已做过校验，这里二次兜底：自定义/便携目录失效则直接回退系统。
+                selection.Note = "WebView2 目录版本查询失败：" + browserFolder;
+                browserFolder = null;
+                runtimeVer = TryRuntimeVersion(null);
             }
             if (string.IsNullOrWhiteSpace(runtimeVer))
             {
-                throw new Exception(browserFolder == null
-                    ? "未检测到系统 WebView2 运行时（GetAvailableBrowserVersionString 返回空）。请安装 WebView2 运行时，或随程序附带固定版本运行时目录 WebView2Runtime\\。"
-                    : "随附的固定版本 WebView2 运行时不完整（缺少 WebView2Loader.dll / msedgewebview2.exe）。");
+                throw new Exception("未检测到可用的 WebView2 运行时（系统运行时缺失，且自定义/便携目录不可用）。"
+                    + "请安装系统 WebView2，或在设置中指定固定版运行时目录。");
             }
 
-            PortableTrace.WriteLine($"[环境] 开始创建 WebView2 环境, 数据目录={appDataPath}, 运行时={runtimeVer}, 参数={args}");
+            PortableTrace.WriteLine($"[环境] 开始创建 WebView2 环境, 数据目录={appDataPath}, 运行时={runtimeVer}, 目录={browserFolder ?? "(系统)"}, 参数={args}");
 
-            var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(
-                userDataFolder: appDataPath,
-                browserExecutableFolder: browserFolder,
-                options: new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(args));
+            Microsoft.Web.WebView2.Core.CoreWebView2Environment env;
+            try
+            {
+                env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(
+                    userDataFolder: appDataPath,
+                    browserExecutableFolder: browserFolder,
+                    options: new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(args));
+                WebView2RuntimeSettings.RecordOutcome(selection,
+                    selection.CustomRequested && browserFolder != null,
+                    false, env == null ? runtimeVer : env.BrowserVersionString, browserFolder, null);
+            }
+            catch (Exception createEx)
+            {
+                if (browserFolder == null) throw;
+                // 自定义/便携运行时即使预检通过也可能创建失败：立即回退系统 WebView2 保底显示。
+                PortableTrace.WriteLine($"[环境] 自定义/便携运行时创建失败，回退系统: {createEx.Message}");
+                env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(
+                    userDataFolder: appDataPath,
+                    browserExecutableFolder: null,
+                    options: new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions(args));
+                WebView2RuntimeSettings.RecordOutcome(selection, false, true,
+                    env == null ? null : env.BrowserVersionString, null,
+                    "自定义/便携 WebView2 创建失败：" + createEx.Message);
+            }
 
             PortableTrace.WriteLine($"[环境] 创建成功, 浏览器版本={env?.BrowserVersionString}");
             return env;
+        }
+
+        private static string TryRuntimeVersion(string folder)
+        {
+            try
+            {
+                return Microsoft.Web.WebView2.Core.CoreWebView2Environment
+                    .GetAvailableBrowserVersionString(folder);
+            }
+            catch (Exception ex)
+            {
+                PortableTrace.WriteLine($"[环境] 查询运行时版本失败({(folder ?? "系统")}): {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>设置变更后调用：下次放映会用新的运行时选择重建共享环境。</summary>
+        public static void ResetSharedEnvironment()
+        {
+            lock (_environmentLock)
+            {
+                _environmentTask = null;
+            }
         }
 
         /// <summary>
