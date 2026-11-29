@@ -10,6 +10,7 @@ namespace PowerPointAddIn
         public ContactForm()
         {
             InitializeComponent();
+            PPTAddinCommon.AppIcon.ApplyTo(this);
             GenerateQRCode();
         }
 

@@ -278,6 +278,7 @@ namespace PPTAddinPortable
 
             public UrlPlaceholderForm()
             {
+                PPTAddinCommon.AppIcon.ApplyTo(this);
                 Text = AppL10n.T("添加网页占位符", "Add web placeholder");
                 Size = new Size(560, 200);
                 MinimumSize = Size;

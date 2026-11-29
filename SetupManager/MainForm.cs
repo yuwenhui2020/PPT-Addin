@@ -41,6 +41,7 @@ namespace PPTAddinSetup
             _installDir = installDir;
             _args = args ?? new string[0];
             InitializeComponent();
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             ApplyLanguage();
             RefreshEnvironment();
             HandleSilentArgs();

@@ -44,7 +44,7 @@ namespace PowerPointAddIn
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "WebBrowserForm";
-            this.ShowIcon = false;
+            this.ShowIcon = true;
             this.ShowInTaskbar = false;
             this.SizeGripStyle = System.Windows.Forms.SizeGripStyle.Hide;
             this.Text = "Form1";

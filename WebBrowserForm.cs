@@ -14,6 +14,7 @@ namespace PowerPointAddIn
         public WebBrowserForm()
         {
             InitializeComponent();
+            PPTAddinCommon.AppIcon.ApplyTo(this);
             // 关闭自动缩放与自动尺寸：
             // 我们会用 SetWindowPos 以像素精确设置窗口位置和大小，
             // AutoScaleMode/AutoSize 会在不同 DPI 下二次改变尺寸，导致无法精确覆盖占位符。

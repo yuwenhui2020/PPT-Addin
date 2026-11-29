@@ -26,6 +26,7 @@ namespace PowerPointAddIn
 
         public WebView2SettingsForm()
         {
+            PPTAddinCommon.AppIcon.ApplyTo(this);
             Text = AddinL10n.T("WebView2 设置", "WebView2 Settings");
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;

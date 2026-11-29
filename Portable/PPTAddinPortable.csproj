@@ -109,10 +109,16 @@
     <Compile Include="MainForm.Edit.cs" />
     <Compile Include="WebViewCodeEditorForm.cs" />
     <Compile Include="PortableControlForm.cs" />
+    <Compile Include="..\AppUi.cs">
+      <Link>AppUi.cs</Link>
+    </Compile>
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="QRCodePanel.resx">
       <DependentUpon>QRCodePanel.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\icon.ico">
+      <LogicalName>PPTAddin.icon.ico</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
