@@ -1,7 +1,7 @@
 # PPT-Addin☛[最新版下载页](https://github.com/yuwenhui2020/PPT-Addin/releases)
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fyuwenhui2020%2FPPT-Addin.svg?type=shield)](https://app.fossa.com/projects/git%2Bgithub.com%2Fyuwenhui2020%2FPPT-Addin?ref=badge_shield)
 
-### 致开发者
+### 致开发者和用户:这几天在用ai改进和检查代码漏洞,可能更新会频繁以及看见比较丑的界面,等我驯服ai先,预计12月2号完成本程序的集中更新
 > **本仓库现为全部功能的完整代码**：网页显示、**占位符内置完整 HTML/CSS/JS 源码并可二次编辑**、Web 控制台（局域网翻页/点击/文字输入）、二维码、符号插入、多 DPI/多屏放映、演讲者视图同步操控、PowerPoint 与 WPS 双支持，均在源码中实现，无删减、无占位。
 
 编译环境：Visual Studio 2022，目标框架 **.NET Framework 4.6.2**（已由 4.8 下调，兼容更多老系统）。
