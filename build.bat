@@ -112,7 +112,7 @@ if not exist "%OUT%PowerPointAddIn.dll" (
 set "STAGE=%ROOT%\tmp\build\%CONFIG%"
 set "VERSION="
 for /f "usebackq delims=" %%V in ("%ROOT%\version.md") do if not defined VERSION set "VERSION=%%V"
-if not defined VERSION set "VERSION=1.0.0.6"
+if not defined VERSION set "VERSION=1.0.0.7"
 if exist "%STAGE%" rmdir /S /Q "%STAGE%"
 if not exist "%STAGE%" mkdir "%STAGE%"
 if exist "%ROOT%\bin\Debug\" xcopy /Y /E /I /Q "%ROOT%\bin\Debug\*" "%STAGE%\" >nul

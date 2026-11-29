@@ -5,77 +5,121 @@ using System.Windows.Forms;
 namespace PowerPointAddIn
 {
     /// <summary>
-    /// 打赏作者窗口：显示支付宝与微信收款二维码。窗口保持小巧，二维码足够扫码即可。
+    /// 打赏作者窗口：显示支付宝与微信收款二维码。
     /// VSTO 版使用经典 WinForms 样式（与任务窗格回退后的风格一致）。
+    /// 初始尺寸为旧版的 150%，可拖拽窗口边缘继续缩放，二维码等比跟随。
     /// </summary>
     public class DonateForm : Form
     {
         public DonateForm()
         {
             Text = "打赏作者";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            FormBorderStyle = FormBorderStyle.Sizable;
             StartPosition = FormStartPosition.CenterScreen;
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
+            KeyPreview = true;
             BackColor = Color.White;
+            MinimumSize = new Size(430, 340);
+            ClientSize = new Size(660, 444);
+
+            var root = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
+                BackColor = Color.White
+            };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
 
             var title = new Label
             {
+                Dock = DockStyle.Fill,
                 Text = "感谢你的支持！金额随意，扫码即可打赏。",
-                Location = new Point(10, 10),
-                Size = new Size(410, 26),
                 TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Microsoft YaHei", 10F, FontStyle.Bold),
+                Font = new Font("Microsoft YaHei", 11F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(30, 41, 59)
             };
 
-            var alipayTitle = MakeCaption("支付宝收款", new Point(15, 42));
-            var wechatTitle = MakeCaption("微信收款", new Point(225, 42));
-
-            var alipayBox = new PictureBox
+            var grid = new TableLayoutPanel
             {
-                Image = PPTAddinCommon.DonateFormShared.LoadAlipay(),
-                Location = new Point(25, 68),
-                Size = new Size(190, 190),
-                SizeMode = PictureBoxSizeMode.Zoom,
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(10, 2, 10, 2),
                 BackColor = Color.White
             };
-            var wechatBox = new PictureBox
-            {
-                Image = PPTAddinCommon.DonateFormShared.LoadWechat(),
-                Location = new Point(235, 68),
-                Size = new Size(190, 190),
-                SizeMode = PictureBoxSizeMode.Zoom,
-                BackColor = Color.White
-            };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            grid.Controls.Add(MakeCard("支付宝收款",
+                PPTAddinCommon.DonateFormShared.LoadAlipay(), Color.FromArgb(37, 99, 235)), 0, 0);
+            grid.Controls.Add(MakeCard("微信收款",
+                PPTAddinCommon.DonateFormShared.LoadWechat(), Color.FromArgb(22, 101, 52)), 1, 0);
 
             var hint = new Label
             {
-                Text = "本插件完全免费开源，你的鼓励是持续维护的动力。",
-                Location = new Point(10, 266),
-                Size = new Size(410, 22),
+                Dock = DockStyle.Fill,
+                Text = "本插件完全免费开源，你的鼓励是持续维护的动力。拖拽窗口边缘可继续放大二维码。",
                 TextAlign = ContentAlignment.MiddleCenter,
                 ForeColor = Color.FromArgb(100, 116, 139),
                 Font = new Font("Microsoft YaHei", 9F)
             };
 
-            Controls.AddRange(new Control[] { title, alipayTitle, wechatTitle, alipayBox, wechatBox, hint });
-            ClientSize = new Size(440, 296);
+            root.Controls.Add(title, 0, 0);
+            root.Controls.Add(grid, 0, 1);
+            root.Controls.Add(hint, 0, 2);
+            Controls.Add(root);
             PPTAddinCommon.AppIcon.ApplyTo(this);
         }
 
-        private static Label MakeCaption(string text, Point location)
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            return new Label
+            if (keyData == Keys.Escape)
             {
-                Text = text,
-                Location = location,
-                Size = new Size(190, 22),
-                TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Microsoft YaHei", 9F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(59, 130, 246)
+                Close();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private static Panel MakeCard(string caption, Image image, Color captionColor)
+        {
+            var card = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.White,
+                Margin = new Padding(8, 4, 8, 6),
+                Padding = new Padding(6, 6, 6, 6)
             };
+
+            var box = new PictureBox
+            {
+                Dock = DockStyle.Fill,
+                Image = image,
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = Color.White
+            };
+            if (image == null)
+                box.Paint += (s, e) => PPTAddinCommon.DonateFormShared.DrawLoadError(e, box.ClientRectangle);
+
+            var label = new Label
+            {
+                Dock = DockStyle.Top,
+                Height = 34,
+                Text = caption,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Microsoft YaHei", 10F, FontStyle.Bold),
+                ForeColor = captionColor
+            };
+
+            card.Controls.Add(box);
+            card.Controls.Add(label);
+            return card;
         }
     }
 }

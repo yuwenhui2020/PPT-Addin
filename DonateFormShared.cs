@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Reflection;
+using System.Windows.Forms;
 
 namespace PPTAddinCommon
 {
@@ -19,6 +20,18 @@ namespace PPTAddinCommon
         internal static Image LoadWechat()
         {
             return Load("PPTAddin.wechat.jpg");
+        }
+
+        /// <summary>
+        /// 二维码资源缺失时，在图片框内给出可读提示，避免用户看到空白。
+        /// </summary>
+        internal static void DrawLoadError(PaintEventArgs e, Rectangle bounds)
+        {
+            using (Font font = new Font("Microsoft YaHei", 9F))
+            {
+                e.Graphics.DrawString("二维码加载失败，请重新安装插件。", font, Brushes.Gray, bounds,
+                    new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center });
+            }
         }
 
         private static Image Load(string logicalName)

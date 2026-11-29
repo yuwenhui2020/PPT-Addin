@@ -22,7 +22,7 @@ namespace PPTAddinSetup
         public const string ReleasesPage = "https://github.com/yuwenhui2020/PPT-Addin/releases";
 
         // 与仓库根目录 version.md、build.bat 打包文件名保持一致。
-        public const string EmbeddedVersion = "1.0.0.6";
+        public const string EmbeddedVersion = "1.0.0.7";
         private const string ZipAssetFormat = "PPTAddinPortable-v{0}.zip";
 
         /// <summary>本机内嵌版本；安装目录存在 version.txt 时优先取它。</summary>
