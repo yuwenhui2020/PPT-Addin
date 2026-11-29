@@ -221,6 +221,7 @@ VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对�
 | `WebView2Runtime/` | 两套便携固定版目录（Win7_109 / Win7Plus）与 `extract-cab.bat` 解包授权脚本。 |
 | `Portable/WebView2RuntimeSettings.cs` | 便携版同目录配置文件解析（auto/custom/system）与回退结果记录。 |
 | `Portable/webview2-portable.config` | 便携版运行时配置文件，构建时复制到 `protable\`。 |
+| `icon.ico` | 项目统一图标（蓝紫边框 + 浏览器窗口 + 幻灯片图表 + 代码/播放徽标），含 16–256 七种尺寸，作为 SetupManager.exe、PPTAddinPortable.exe 的程序图标与便携版托盘图标。 |
 
 #### 占位符存储格式（形状 Tag）
 | Tag 名称 | 含义 |
@@ -259,6 +260,9 @@ window.onPptAddinControl = function (evt) {
 - 便携版日志：`%LOCALAPPDATA%\PPT-Addin\portable.log`。互斥信号常量在 `VstoPortableSignal.cs` 与 `Portable/VstoSignal.cs` 两处，修改必须同步。
 - 回滚点：`62abe43`（便携版显示核心）、`1240a34`（编辑/内置HTML）、`0ecdd94`（控制台/自启动）、`112d565`（互斥信号）、`42248d2`（D 盘安装）、`23309c1`（运行时选择核心）、`a4cc8b3`（VSTO 设置界面）、`d7507ac`（便携版配置）均为独立提交，可用 `git revert` 精确回退。
 - 运行时选择协议：`WebView2RuntimeSettings.Select()` 返回 browserExecutableFolder（null 表示系统）；`RecordOutcome()` 持久化/广播结果。修改两套实现（VSTO 与 Portable）时必须保持 `mode`、目录名和回退语义一致。
+
+#### 程序图标
+`icon.ico` 是项目统一图标：蓝紫圆角边框内嵌白色浏览器窗口，窗口中是橙色幻灯片图表，底部为代码（`</>`）与绿色播放徽标，寓意"在幻灯片放映中实时呈现网页并可编辑/控制"。含 16、24、32、48、64、128、256 共七种尺寸，保证从小托盘到大图标都清晰。它同时作为 `SetupManager.exe`、`PPTAddinPortable.exe` 的窗口/任务栏图标，以及便携版系统托盘图标；构建时由 `build.bat` 复制到 `protable\ico.ico`。VSTO 插件为库程序（无独立 exe），不嵌入图标。
 
 ### 免责声明
 本产品使用MIT开源协议，承诺**永远免费和无广告，以最精简的形式出现在大家眼中**
