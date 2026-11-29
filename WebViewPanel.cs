@@ -73,6 +73,17 @@ namespace PowerPointAddIn
 
             IosTheme.StyleTextBox(txtUrl);
 
+            // 参与 RelayoutPanel 精确定位的 Label 必须关闭 AutoSize，
+            // 否则 MeasureLabelHeight/SetBounds 设定的高度会被 AutoSize 覆盖，
+            // 造成多行文字相互重叠（真实 PowerPoint 侧栏里已复现）。
+            foreach (var l in new[] { label1, label4, label5, label6, label7, label8, label9, lblConsoleStatus })
+                l.AutoSize = false;
+
+            // 精简侧栏说明：详细用法移交专门的编辑窗口，侧栏只给一句提示。
+            label4.Text = AddinL10n.T(
+                "输入网址点【添加网页】，或直接用下方按钮插入完整 HTML 页面。",
+                "Enter a URL and click Add Web Page, or insert a full HTML page below.");
+
             Resize += (s, e) => RelayoutPanel();
             UpdateEditButtonText();
             UpdateConsoleStatus();
@@ -93,20 +104,23 @@ namespace PowerPointAddIn
             int margin = 12;
             int cardW = Math.Max(150, ClientSize.Width - margin * 2);
 
+            // 标题独占一行；二维码/符号两个链接并排放在第二行，避免窄侧栏挤掉标题文字。
             label5.Location = new Point(margin, 6);
-            label5.Size = new Size(Math.Max(60, cardW - 180), 26);
-            label7.Location = new Point(margin + cardW - 92, 10);
-            label7.Size = new Size(88, 18);
-            label8.Location = new Point(margin + cardW - 92, 30);
-            label8.Size = new Size(88, 18);
+            label5.Size = new Size(cardW, 28);
+            int linkW = Math.Max(70, cardW / 2);
+            label7.Location = new Point(margin, 38);
+            label7.Size = new Size(linkW, 18);
+            label8.Location = new Point(margin + cardW - linkW, 38);
+            label8.Size = new Size(linkW, 18);
+            label8.TextAlign = ContentAlignment.MiddleRight;
 
-            int y = 58;
+            int y = 64;
 
             // ---- 卡片 1：网址 / 本地文件 ----
             var c1 = NewCard(AddinL10n.T("网页地址 / 本地文件", "Web address / local file"), y, cardW);
-            int x = c1.Padding.Left;
+            int x = margin + c1.Padding.Left;
             int innerW = Math.Max(80, cardW - c1.Padding.Left - c1.Padding.Right);
-            int cy = TitleBottom(c1);
+            int cy = y + TitleBottom(c1);
 
             label1.SetBounds(x, cy, innerW, 18);
             cy += 22;
@@ -122,14 +136,14 @@ namespace PowerPointAddIn
             btnAdd.SetBounds(x, cy, innerW,
                 IosLayout.MeasureButtonHeight(btnAdd.Text, btnAdd.Font, innerW, 30));
             cy += btnAdd.Height + 6;
-            FinishCard(c1, cy);
+            FinishCard(c1, cy - y);
             y = NextY(c1, y, 10);
 
             // ---- 卡片 2：网页全文 ----
             var c2 = NewCard(AddinL10n.T("网页全文", "Full web page"), y, cardW);
-            x = c2.Padding.Left;
+            x = margin + c2.Padding.Left;
             innerW = Math.Max(80, cardW - c2.Padding.Left - c2.Padding.Right);
-            cy = TitleBottom(c2);
+            cy = y + TitleBottom(c2);
 
             label4.SetBounds(x, cy, innerW,
                 IosLayout.MeasureLabelHeight(label4.Text, label4.Font, innerW, 34));
@@ -141,14 +155,14 @@ namespace PowerPointAddIn
             _btnEditCode.SetBounds(x, cy, innerW,
                 IosLayout.MeasureButtonHeight(_btnEditCode.Text, _btnEditCode.Font, innerW, 32));
             cy += _btnEditCode.Height + 6;
-            FinishCard(c2, cy);
+            FinishCard(c2, cy - y);
             y = NextY(c2, y, 10);
 
             // ---- 卡片 3：运行时 / 控制台 ----
             var c3 = NewCard(AddinL10n.T("运行时与控制台", "Runtime & console"), y, cardW);
-            x = c3.Padding.Left;
+            x = margin + c3.Padding.Left;
             innerW = Math.Max(80, cardW - c3.Padding.Left - c3.Padding.Right);
-            cy = TitleBottom(c3);
+            cy = y + TitleBottom(c3);
 
             label6.SetBounds(x, cy, Math.Max(60, innerW - 60), 18);
             label9.SetBounds(x + innerW - 56, cy, 56, 18);
@@ -169,7 +183,7 @@ namespace PowerPointAddIn
             lblConsoleStatus.SetBounds(x, cy, innerW,
                 IosLayout.MeasureLabelHeight(lblConsoleStatus.Text, lblConsoleStatus.Font, innerW, 32));
             cy += lblConsoleStatus.Height + 6;
-            FinishCard(c3, cy);
+            FinishCard(c3, cy - y);
             y = NextY(c3, y, 10);
 
             // ---- 卡片 4：二维码（仅在控制台开启时显示） ----
@@ -178,7 +192,7 @@ namespace PowerPointAddIn
                 var c4 = NewCard(AddinL10n.T("控制台二维码", "Console QR code"), y, cardW);
                 int qrW = Math.Max(80, cardW - c4.Padding.Left - c4.Padding.Right);
                 int qrH = Math.Min(220, Math.Max(120, qrW));
-                qrCodePictureBox.SetBounds(c4.Padding.Left, TitleBottom(c4), qrW, qrH);
+                qrCodePictureBox.SetBounds(margin + c4.Padding.Left, y + TitleBottom(c4), qrW, qrH);
                 FinishCard(c4, TitleBottom(c4) + qrH);
             }
 
