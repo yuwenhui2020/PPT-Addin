@@ -32,6 +32,7 @@ namespace PPTAddinSetup
         private ManagedDownloader _downloader;
         private bool _wvBusy;
         private bool _portBusy;
+        private bool _applyingLanguage;
         private string _portVersion;
 
         public MainForm(string sourceDir, string installDir, string[] args)
@@ -65,6 +66,7 @@ namespace PPTAddinSetup
             _cmbLang.SelectedIndex = L10n.IsChinese ? 0 : 1;
             _cmbLang.SelectedIndexChanged += (s, e) =>
             {
+                if (_applyingLanguage) return;
                 L10n.Language = _cmbLang.SelectedIndex == 0 ? "zh" : "en";
                 ApplyLanguage();
             };
@@ -119,7 +121,7 @@ namespace PPTAddinSetup
             _cmbWvMode.Items.Add("system");
             _cmbWvMode.Items.Add("portable");
             _cmbWvMode.SelectedIndex = 0;
-            _cmbWvMode.SelectedIndexChanged += (s, e) => { ApplyLanguage(); UpdateWvUrlHint(); };
+            _cmbWvMode.SelectedIndexChanged += CmbWvMode_SelectedIndexChanged;
             this.Controls.Add(_lblWvMode);
             this.Controls.Add(_cmbWvMode);
 
@@ -199,48 +201,75 @@ namespace PPTAddinSetup
             return b;
         }
 
+        private void CmbWvMode_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (_applyingLanguage) return;
+            ApplyLanguage();
+            UpdateWvUrlHint();
+        }
+
         private void ApplyLanguage()
         {
-            _lblTitle.Text = L10n.T("PPT 插件 — 安装工具", "PPT Add-in — Setup Tool");
-            _lblLang.Text = L10n.T("语言：", "Language:");
-            _btnLang.Text = L10n.T("刷新文案", "Reapply");
-            _lblInstallDir.Text = L10n.T("安装目录：", "Install folder:");
-            _btnBrowse.Text = L10n.T("浏览...", "Browse...");
-            _btnInstall.Text = L10n.T("安装", "Install");
-            _btnRepair.Text = L10n.T("修复", "Repair");
-            _btnUninstall.Text = L10n.T("卸载", "Uninstall");
-            _btnUpdate.Text = L10n.T("检查更新", "Check update");
-            _btnCheck.Text = L10n.T("刷新环境", "Refresh env");
-            _btnRollback.Text = L10n.T("回滚到另一槽", "Rollback A/B");
-            _chkRemoveFiles.Text = L10n.T("卸载时删除安装目录", "Delete install folder on uninstall");
-            this.Text = L10n.T("PPT 插件安装工具（管理员）", "PPT Add-in Setup Tool (Administrator)");
-            _lblStatus.Text = L10n.T("就绪。", "Ready.");
-            // WebView2 管理面板
-            _lblWvTitle.Text = L10n.T("WebView2 运行时管理", "WebView2 Runtime Management");
-            _lblWvMode.Text = L10n.T("安装方式：", "Install mode:");
-            _cmbWvMode.Items[0] = L10n.T("系统安装（Evergreen，自动更新）", "System (Evergreen, auto-update)");
-            _cmbWvMode.Items[1] = L10n.T("便携内置（固定版，随插件部署）", "Portable (fixed version, deployed with add-in)");
-            _lblWvUrl.Text = L10n.T("下载地址：", "Download URL:");
-            _btnWvBrowseCab.Text = L10n.T("选择本地CAB", "Pick local CAB");
-            _btnWvDetect.Text = L10n.T("刷新检测", "Re-detect");
-            _btnWvInstall.Text = L10n.T("下载并安装", "Download & install");
-            _btnWvPause.Text = L10n.T("暂停", "Pause");
-            _btnWvResume.Text = L10n.T("继续", "Resume");
-            _btnWvCancel.Text = L10n.T("取消", "Cancel");
-            // 便携版 GitHub 下载面板
-            _lblPortTitle.Text = L10n.T("便携版下载（GitHub）", "Portable edition download (GitHub)");
-            _lblPortInfo.Text = L10n.T("本机版本：", "Local version: ") + PortableUpdater.CurrentVersion(_installDir) +
-                                "    " + L10n.T("可通过 version.md / release.md 检查 GitHub 上的新版本并下载 ZIP 压缩包。",
-                                               "version.md / release.md on GitHub are used to check for a newer ZIP package.");
-            _lblPortUrl.Text = L10n.T("下载链接：", "Download URL:");
-            if (string.IsNullOrWhiteSpace(_txtPortUrl.Text))
-                _txtPortUrl.Text = PortableUpdater.BuildDownloadUrl(PortableUpdater.EmbeddedVersion);
-            _btnPortCheck.Text = L10n.T("检查版本", "Check version");
-            _btnPortDownload.Text = L10n.T("下载便携版", "Download portable");
-            _btnPortFolder.Text = L10n.T("打开下载目录", "Open folder");
-            _btnPortReleases.Text = L10n.T("GitHub 发布页", "GitHub releases");
-            UpdateWvUrlHint();
-            UpdatePortButtons();
+            // 重入保护：语言切换会改写 ComboBox.Items，而 Items 改写会触发
+            // SelectedIndexChanged，若不拦截会无限递归、卡死 UI 线程。
+            if (_applyingLanguage) return;
+            _applyingLanguage = true;
+            try
+            {
+                _lblTitle.Text = L10n.T("PPT 插件 — 安装工具", "PPT Add-in — Setup Tool");
+                _lblLang.Text = L10n.T("语言：", "Language:");
+                _btnLang.Text = L10n.T("刷新文案", "Reapply");
+                _lblInstallDir.Text = L10n.T("安装目录：", "Install folder:");
+                _btnBrowse.Text = L10n.T("浏览...", "Browse...");
+                _btnInstall.Text = L10n.T("安装", "Install");
+                _btnRepair.Text = L10n.T("修复", "Repair");
+                _btnUninstall.Text = L10n.T("卸载", "Uninstall");
+                _btnUpdate.Text = L10n.T("检查更新", "Check update");
+                _btnCheck.Text = L10n.T("刷新环境", "Refresh env");
+                _btnRollback.Text = L10n.T("回滚到另一槽", "Rollback A/B");
+                _chkRemoveFiles.Text = L10n.T("卸载时删除安装目录", "Delete install folder on uninstall");
+                this.Text = L10n.T("PPT 插件安装工具（管理员）", "PPT Add-in Setup Tool (Administrator)");
+                _lblStatus.Text = L10n.T("就绪。", "Ready.");
+                // WebView2 管理面板
+                _lblWvTitle.Text = L10n.T("WebView2 运行时管理", "WebView2 Runtime Management");
+                _lblWvMode.Text = L10n.T("安装方式：", "Install mode:");
+                // 改写 Items 会触发 SelectedIndexChanged，先解绑事件再改，避免递归（曾导致点“应用语言”后卡死）。
+                _cmbWvMode.SelectedIndexChanged -= CmbWvMode_SelectedIndexChanged;
+                try
+                {
+                    _cmbWvMode.Items[0] = L10n.T("系统安装（Evergreen，自动更新）", "System (Evergreen, auto-update)");
+                    _cmbWvMode.Items[1] = L10n.T("便携内置（固定版，随插件部署）", "Portable (fixed version, deployed with add-in)");
+                }
+                finally
+                {
+                    _cmbWvMode.SelectedIndexChanged += CmbWvMode_SelectedIndexChanged;
+                }
+                _lblWvUrl.Text = L10n.T("下载地址：", "Download URL:");
+                _btnWvBrowseCab.Text = L10n.T("选择本地CAB", "Pick local CAB");
+                _btnWvDetect.Text = L10n.T("刷新检测", "Re-detect");
+                _btnWvInstall.Text = L10n.T("下载并安装", "Download & install");
+                _btnWvPause.Text = L10n.T("暂停", "Pause");
+                _btnWvResume.Text = L10n.T("继续", "Resume");
+                _btnWvCancel.Text = L10n.T("取消", "Cancel");
+                // 便携版 GitHub 下载面板
+                _lblPortTitle.Text = L10n.T("便携版下载（GitHub）", "Portable edition download (GitHub)");
+                _lblPortInfo.Text = L10n.T("本机版本：", "Local version: ") + PortableUpdater.CurrentVersion(_installDir) +
+                                    "    " + L10n.T("可通过 version.md / release.md 检查 GitHub 上的新版本并下载 ZIP 压缩包。",
+                                                   "version.md / release.md on GitHub are used to check for a newer ZIP package.");
+                _lblPortUrl.Text = L10n.T("下载链接：", "Download URL:");
+                if (string.IsNullOrWhiteSpace(_txtPortUrl.Text))
+                    _txtPortUrl.Text = PortableUpdater.BuildDownloadUrl(PortableUpdater.EmbeddedVersion);
+                _btnPortCheck.Text = L10n.T("检查版本", "Check version");
+                _btnPortDownload.Text = L10n.T("下载便携版", "Download portable");
+                _btnPortFolder.Text = L10n.T("打开下载目录", "Open folder");
+                _btnPortReleases.Text = L10n.T("GitHub 发布页", "GitHub releases");
+                UpdateWvUrlHint();
+                UpdatePortButtons();
+            }
+            finally
+            {
+                _applyingLanguage = false;
+            }
         }
 
         private void UpdateWvUrlHint()
