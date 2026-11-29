@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
@@ -20,14 +21,18 @@ namespace PPTAddinSetup
 
         private Label _lblTitle, _lblInstallDir, _lblEnv, _lblStatus, _lblVersion, _lblLang;
         private Label _lblWvTitle, _lblWvSpeed, _lblWvMode, _lblWvUrl, _lblWvHint;
-        private TextBox _txtInstallDir, _txtLog, _txtWvUrl;
+        private Label _lblPortTitle, _lblPortInfo, _lblPortUrl, _lblPortSpeed;
+        private TextBox _txtInstallDir, _txtLog, _txtWvUrl, _txtPortUrl;
         private Button _btnBrowse, _btnInstall, _btnRepair, _btnUninstall, _btnUpdate, _btnRollback, _btnLang, _btnCheck;
         private Button _btnWvDetect, _btnWvInstall, _btnWvPause, _btnWvResume, _btnWvCancel, _btnWvBrowseCab;
+        private Button _btnPortCheck, _btnPortDownload, _btnPortFolder, _btnPortReleases;
         private CheckBox _chkRemoveFiles;
         private ComboBox _cmbLang, _cmbWvMode;
-        private ProgressBar _progress, _wvProgress;
+        private ProgressBar _progress, _wvProgress, _portProgress;
         private ManagedDownloader _downloader;
         private bool _wvBusy;
+        private bool _portBusy;
+        private string _portVersion;
 
         public MainForm(string sourceDir, string installDir, string[] args)
         {
@@ -46,7 +51,7 @@ namespace PPTAddinSetup
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
-            this.ClientSize = new Size(760, 870);
+            this.ClientSize = new Size(760, 970);
             this.Font = new Font("Segoe UI", 9F);
             this.BackColor = Color.FromArgb(245, 246, 248);
 
@@ -150,10 +155,40 @@ namespace PPTAddinSetup
             _lblWvSpeed = new Label { Left = 20, Top = 544, Width = 720, Height = 22, ForeColor = Color.FromArgb(50, 100, 140) };
             this.Controls.Add(_lblWvSpeed);
 
-            _txtLog = new TextBox { Left = 20, Top = 575, Width = 720, Height = 240, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Consolas", 9F) };
+            // ——— 便携版 GitHub 下载 ———
+            _lblPortTitle = new Label { Left = 20, Top = 575, Width = 720, Height = 22, Font = new Font("Segoe UI", 11F, FontStyle.Bold), ForeColor = Color.FromArgb(32, 48, 72) };
+            this.Controls.Add(_lblPortTitle);
+
+            _lblPortInfo = new Label { Left = 20, Top = 601, Width = 720, Height = 22, ForeColor = Color.FromArgb(90, 90, 90) };
+            this.Controls.Add(_lblPortInfo);
+
+            _lblPortUrl = new Label { Left = 20, Top = 629, Width = 110, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
+            _txtPortUrl = new TextBox { Left = 130, Top = 626, Width = 610, Height = 24 };
+            this.Controls.Add(_lblPortUrl);
+            this.Controls.Add(_txtPortUrl);
+
+            _btnPortCheck = new Button { Left = 20, Top = 658, Width = 120, Height = 28 };
+            _btnPortCheck.Click += BtnPortCheck_Click;
+            _btnPortDownload = new Button { Left = 150, Top = 658, Width = 140, Height = 28 };
+            _btnPortDownload.Click += BtnPortDownload_Click;
+            _btnPortFolder = new Button { Left = 300, Top = 658, Width = 130, Height = 28 };
+            _btnPortFolder.Click += (s, e) => OpenPath(PortableUpdater.DownloadDirectory());
+            _btnPortReleases = new Button { Left = 440, Top = 658, Width = 130, Height = 28 };
+            _btnPortReleases.Click += (s, e) => OpenPath(PortableUpdater.ReleasesPage);
+            this.Controls.Add(_btnPortCheck);
+            this.Controls.Add(_btnPortDownload);
+            this.Controls.Add(_btnPortFolder);
+            this.Controls.Add(_btnPortReleases);
+
+            _portProgress = new ProgressBar { Left = 20, Top = 694, Width = 720, Height = 14, Style = ProgressBarStyle.Continuous };
+            this.Controls.Add(_portProgress);
+            _lblPortSpeed = new Label { Left = 20, Top = 712, Width = 720, Height = 22, ForeColor = Color.FromArgb(50, 100, 140) };
+            this.Controls.Add(_lblPortSpeed);
+
+            _txtLog = new TextBox { Left = 20, Top = 744, Width = 720, Height = 180, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Consolas", 9F) };
             this.Controls.Add(_txtLog);
 
-            _lblStatus = new Label { Left = 20, Top = 825, Width = 720, Height = 24, ForeColor = Color.FromArgb(50, 120, 60) };
+            _lblStatus = new Label { Left = 20, Top = 934, Width = 720, Height = 24, ForeColor = Color.FromArgb(50, 120, 60) };
             this.Controls.Add(_lblStatus);
         }
 
@@ -166,7 +201,7 @@ namespace PPTAddinSetup
 
         private void ApplyLanguage()
         {
-            _lblTitle.Text = L10n.T("PPT 插件 — 安装管理工具", "PPT Add-in — Setup Manager");
+            _lblTitle.Text = L10n.T("PPT 插件 — 安装工具", "PPT Add-in — Setup Tool");
             _lblLang.Text = L10n.T("语言：", "Language:");
             _btnLang.Text = L10n.T("刷新文案", "Reapply");
             _lblInstallDir.Text = L10n.T("安装目录：", "Install folder:");
@@ -178,7 +213,7 @@ namespace PPTAddinSetup
             _btnCheck.Text = L10n.T("刷新环境", "Refresh env");
             _btnRollback.Text = L10n.T("回滚到另一槽", "Rollback A/B");
             _chkRemoveFiles.Text = L10n.T("卸载时删除安装目录", "Delete install folder on uninstall");
-            this.Text = L10n.T("PPT 插件安装管理工具（管理员）", "PPT Add-in Setup Manager (Administrator)");
+            this.Text = L10n.T("PPT 插件安装工具（管理员）", "PPT Add-in Setup Tool (Administrator)");
             _lblStatus.Text = L10n.T("就绪。", "Ready.");
             // WebView2 管理面板
             _lblWvTitle.Text = L10n.T("WebView2 运行时管理", "WebView2 Runtime Management");
@@ -192,7 +227,20 @@ namespace PPTAddinSetup
             _btnWvPause.Text = L10n.T("暂停", "Pause");
             _btnWvResume.Text = L10n.T("继续", "Resume");
             _btnWvCancel.Text = L10n.T("取消", "Cancel");
+            // 便携版 GitHub 下载面板
+            _lblPortTitle.Text = L10n.T("便携版下载（GitHub）", "Portable edition download (GitHub)");
+            _lblPortInfo.Text = L10n.T("本机版本：", "Local version: ") + PortableUpdater.CurrentVersion(_installDir) +
+                                "    " + L10n.T("可通过 version.md / release.md 检查 GitHub 上的新版本并下载 ZIP 压缩包。",
+                                               "version.md / release.md on GitHub are used to check for a newer ZIP package.");
+            _lblPortUrl.Text = L10n.T("下载链接：", "Download URL:");
+            if (string.IsNullOrWhiteSpace(_txtPortUrl.Text))
+                _txtPortUrl.Text = PortableUpdater.BuildDownloadUrl(PortableUpdater.EmbeddedVersion);
+            _btnPortCheck.Text = L10n.T("检查版本", "Check version");
+            _btnPortDownload.Text = L10n.T("下载便携版", "Download portable");
+            _btnPortFolder.Text = L10n.T("打开下载目录", "Open folder");
+            _btnPortReleases.Text = L10n.T("GitHub 发布页", "GitHub releases");
             UpdateWvUrlHint();
+            UpdatePortButtons();
         }
 
         private void UpdateWvUrlHint()
@@ -266,6 +314,7 @@ namespace PPTAddinSetup
             _busy = busy;
             foreach (var c in new Control[] { _btnInstall, _btnRepair, _btnUninstall, _btnUpdate, _btnRollback, _btnBrowse, _btnCheck })
                 c.Enabled = !busy;
+            UpdatePortButtons();
             _lblStatus.Text = status;
             Application.DoEvents();
         }
@@ -479,6 +528,145 @@ namespace PPTAddinSetup
                 _wvBusy = false;
                 UpdateWvButtons();
                 RefreshEnvironment();
+            }
+        }
+
+        private void UpdatePortButtons()
+        {
+            if (_btnPortCheck == null) return;
+            var enabled = !_busy && !_portBusy;
+            _btnPortCheck.Enabled = enabled;
+            _btnPortDownload.Enabled = enabled;
+            _btnPortFolder.Enabled = true;
+            _btnPortReleases.Enabled = true;
+        }
+
+        private static void OpenPath(string path)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(path)) return;
+                if (File.Exists(path) || Directory.Exists(path))
+                    Process.Start("explorer.exe", "\"" + path + "\"");
+                else
+                    Process.Start(path);
+            }
+            catch (Exception ex)
+            {
+                try { MessageBox.Show(ex.Message, "Open", MessageBoxButtons.OK, MessageBoxIcon.Warning); } catch { }
+            }
+        }
+
+        private void PortProgress(DownloadReport r)
+        {
+            if (_portProgress.InvokeRequired)
+            {
+                _portProgress.Invoke(new Action(() => PortProgress(r)));
+                return;
+            }
+            _portProgress.Value = Math.Max(0, Math.Min(100, r.Percent));
+            _lblPortSpeed.Text = string.IsNullOrEmpty(r.Phase)
+                ? r.Percent + "%  " + ManagedDownloader.FormatSize(r.BytesReceived) + " / " + ManagedDownloader.FormatSize(r.TotalBytes) + "  " + ManagedDownloader.FormatSpeed(r.SpeedBytesPerSecond)
+                : r.Phase;
+        }
+
+        private async void BtnPortCheck_Click(object sender, EventArgs e)
+        {
+            if (_busy || _portBusy) return;
+            _portBusy = true;
+            UpdatePortButtons();
+            _txtLog.Clear();
+            _lblStatus.Text = L10n.T("正在检查 GitHub 上的便携版版本...", "Checking GitHub for a newer portable build...");
+            try
+            {
+                var remote = await Task.Run(() => PortableUpdater.FetchVersion());
+                if (string.IsNullOrEmpty(remote))
+                {
+                    AppendLog(L10n.T("无法读取 GitHub 上的 version.md（离线或网络错误）。", "Could not read version.md from GitHub (offline or network error)."));
+                    _lblStatus.Text = L10n.T("版本检查失败。", "Version check failed.");
+                    return;
+                }
+                var notes = await Task.Run(() => PortableUpdater.FetchReleaseNotes());
+                _portVersion = remote;
+                var url = PortableUpdater.BuildDownloadUrl(remote);
+                _txtPortUrl.Text = url;
+                var local = PortableUpdater.CurrentVersion(_installDir);
+                var cmp = PortableUpdater.CompareVersion(remote, local);
+                _lblPortInfo.Text = L10n.T("本机版本：", "Local version: ") + local +
+                                    "    " + L10n.T("GitHub 版本：", "GitHub version: ") + remote;
+                AppendLog(L10n.T("GitHub 最新版本：", "Latest version on GitHub: ") + remote);
+                if (!string.IsNullOrEmpty(notes)) AppendLog(L10n.T("更新说明：", "Notes: ") + notes);
+                if (cmp > 0)
+                {
+                    var ask = MessageBox.Show(
+                        L10n.T("发现便携版新版本 ", "New portable version ") + remote +
+                        L10n.T("，是否下载 ZIP 压缩包？\n\n", ", download the ZIP package?\n\n") + (notes ?? ""),
+                        L10n.T("便携版更新", "Portable update"), MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (ask == DialogResult.Yes) await DownloadPortable(url, remote);
+                    else _lblStatus.Text = L10n.T("已跳过下载。", "Download skipped.");
+                }
+                else
+                {
+                    _lblStatus.Text = L10n.T("便携版已是最新版本：", "Portable build is up to date: ") + local;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog(L10n.T("版本检查异常：", "Version check error: ") + ex.Message);
+                _lblStatus.Text = L10n.T("版本检查异常：", "Version check error: ") + ex.Message;
+            }
+            finally
+            {
+                _portBusy = false;
+                UpdatePortButtons();
+            }
+        }
+
+        private async void BtnPortDownload_Click(object sender, EventArgs e)
+        {
+            if (_busy || _portBusy) return;
+            var url = _txtPortUrl.Text.Trim();
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                MessageBox.Show(L10n.T("请填写 GitHub Releases 的 ZIP 下载地址。", "Enter the GitHub Releases ZIP URL."),
+                    L10n.T("缺少下载地址", "Missing download URL"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            var version = string.IsNullOrEmpty(_portVersion) ? PortableUpdater.CurrentVersion(_installDir) : _portVersion;
+            _portBusy = true;
+            UpdatePortButtons();
+            try { await DownloadPortable(url, version); }
+            finally
+            {
+                _portBusy = false;
+                UpdatePortButtons();
+            }
+        }
+
+        private async Task DownloadPortable(string url, string version)
+        {
+            _portProgress.Value = 0;
+            _lblPortSpeed.Text = "";
+            _lblStatus.Text = L10n.T("正在下载便携版 ZIP...", "Downloading portable ZIP...");
+            Action<DownloadReport> callback = r =>
+            {
+                try { BeginInvoke(new Action(() => PortProgress(r))); } catch { }
+            };
+            string error = null;
+            var ok = await Task.Run(() => PortableUpdater.Download(url, version, callback, out error));
+            if (ok)
+            {
+                var path = PortableUpdater.ZipPath(version);
+                AppendLog(L10n.T("便携版压缩包已下载到：", "Portable ZIP saved to: ") + path);
+                _lblStatus.Text = L10n.T("下载完成：", "Download complete: ") + path;
+                if (MessageBox.Show(L10n.T("压缩包已下载完成，是否打开所在文件夹？", "ZIP downloaded. Open its folder?"),
+                        L10n.T("下载完成", "Download complete"), MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    OpenPath(PortableUpdater.DownloadDirectory());
+            }
+            else
+            {
+                AppendLog(L10n.T("便携版下载失败：", "Portable download failed: ") + error);
+                _lblStatus.Text = L10n.T("便携版下载失败：", "Portable download failed: ") + error;
             }
         }
 
