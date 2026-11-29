@@ -317,24 +317,17 @@ namespace PPTAddinPortable
         {
             mainHwnd = IntPtr.Zero;
             presenterHwnd = IntPtr.Zero;
+            // 与 VSTO 版一致：全屏窗口优先，再按 DPI 归一化面积排序，
+            // 避免混合 DPI 双屏下演讲者视图被误判为放映大屏。
             try
             {
                 int count = _pptApp.SlideShowWindows.Count;
-                var list = new List<KeyValuePair<IntPtr, long>>();
+                var candidates = new List<IntPtr>();
                 for (int i = 1; i <= count; i++)
-                {
-                    IntPtr hwnd = new IntPtr(_pptApp.SlideShowWindows[i].HWND);
-                    RECT rect;
-                    long area = 0;
-                    if (GetClientRect(hwnd, out rect))
-                        area = (long)Math.Max(0, rect.Right - rect.Left) * Math.Max(0, rect.Bottom - rect.Top);
-                    if (area <= 0 && GetWindowRect(hwnd, out rect))
-                        area = (long)Math.Max(0, rect.Right - rect.Left) * Math.Max(0, rect.Bottom - rect.Top);
-                    list.Add(new KeyValuePair<IntPtr, long>(hwnd, area));
-                }
-                list.Sort((a, b) => b.Value.CompareTo(a.Value));
-                if (list.Count > 0) mainHwnd = list[0].Key;
-                if (list.Count > 1) presenterHwnd = list[1].Key;
+                    candidates.Add(new IntPtr(_pptApp.SlideShowWindows[i].HWND));
+
+                PPTAddinCommon.WebDisplayHelper.PickSlideshowWindows(
+                    candidates, out mainHwnd, out presenterHwnd);
             }
             catch { }
         }
@@ -488,7 +481,7 @@ namespace PPTAddinPortable
                 }
                 else return;
 
-                Rectangle virtualScreen = SystemInformation.VirtualScreen;
+                Rectangle virtualScreen = PPTAddinCommon.WebDisplayHelper.GetVirtualScreenBounds();
                 if (left < virtualScreen.Left) { width -= virtualScreen.Left - left; left = virtualScreen.Left; }
                 if (top < virtualScreen.Top) { height -= virtualScreen.Top - top; top = virtualScreen.Top; }
                 if (left + width > virtualScreen.Right) width = virtualScreen.Right - left;
@@ -520,6 +513,8 @@ namespace PPTAddinPortable
                     Rectangle previous;
                     if (form.Visible && _lastAppliedRects.TryGetValue(form, out previous) && previous == target)
                         return;
+                    // 跨屏 DPI 变化时刷新 WebView2 设备缩放；内部已按 DPI 去重。
+                    try { form.RefreshDpiForMonitor(); } catch { }
                     if (!form.Visible) form.Visible = true;
                     SetWindowPos(form.Handle, HWND_TOPMOST, left, top, width, height,
                         SWP_SHOWWINDOW | SWP_NOACTIVATE);

@@ -120,6 +120,9 @@
     <Compile Include="..\WebKeyHandoff.cs">
       <Link>WebKeyHandoff.cs</Link>
     </Compile>
+    <Compile Include="..\WebDisplayHelper.cs">
+      <Link>WebDisplayHelper.cs</Link>
+    </Compile>
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="QRCodePanel.resx">

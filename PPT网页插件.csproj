@@ -311,6 +311,7 @@
     </EmbeddedResource>
     <Compile Include="AppUi.cs" />
     <Compile Include="WebKeyHandoff.cs" />
+    <Compile Include="WebDisplayHelper.cs" />
     <Compile Include="DonateFormShared.cs" />
     <Compile Include="DonateForm.cs" />
     <None Include="packages.config" />

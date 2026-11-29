@@ -169,40 +169,24 @@ namespace PowerPointAddIn
 
         private System.Drawing.Rectangle GetSlideShowScreenBounds()
         {
+            // 不再用 Screen.FromPoint / Screen.Bounds：它们受进程 DPI 感知模式影响，
+            // 在混合 DPI 的多屏环境会返回虚拟化坐标，与 Win32 物理像素坐标混用会偏移。
             if (Application.SlideShowWindows.Count == 0)
-                return Screen.PrimaryScreen.Bounds;
+                return PPTAddinCommon.WebDisplayHelper.GetVirtualScreenBounds();
 
             try
             {
                 IntPtr slideShowHwnd = (IntPtr)Application.SlideShowWindows[1].HWND;
-                GetWindowRect(slideShowHwnd, out RECT windowRect);
-
-                // 将窗口矩形转换为Rectangle
-                var windowBounds = new System.Drawing.Rectangle(
-                    windowRect.Left, windowRect.Top,
-                    windowRect.Right - windowRect.Left,
-                    windowRect.Bottom - windowRect.Top);
-
-                // 找到包含大部分窗口的显示器
-                Screen targetScreen = Screen.FromRectangle(windowBounds);
-
-                // 如果窗口跨多个显示器，选择包含窗口中心点的显示器
-                var centerPoint = new System.Drawing.Point(
-                    windowRect.Left + (windowRect.Right - windowRect.Left) / 2,
-                    windowRect.Top + (windowRect.Bottom - windowRect.Top) / 2);
-
-                targetScreen = Screen.FromPoint(centerPoint);
-
-                return targetScreen.Bounds;
+                return PPTAddinCommon.WebDisplayHelper.GetDisplayInfo(slideShowHwnd).Bounds;
             }
             catch
             {
-                return Screen.PrimaryScreen.Bounds;
+                return PPTAddinCommon.WebDisplayHelper.GetVirtualScreenBounds();
             }
         }
         /// <summary>
-        /// 不再假设第 1 个窗口是大屏、第 2 个是演讲者视图（PowerPoint/WPS 顺序并不保证）。
-        /// 按客户区面积排序：最大的作为放映大屏，其余中最大的一个作为演讲者视图。
+        /// 识别放映大屏与演讲者视图。优先选覆盖所在显示器 85% 以上的全屏窗口，
+        /// 其余按 DPI 归一化客户区面积排序，避免混合 DPI 双屏下把高 DPI 的小窗口误当大屏。
         /// </summary>
         private void GetSlideShowWindowHandles(out IntPtr mainHwnd, out IntPtr presenterHwnd)
         {
@@ -211,21 +195,12 @@ namespace PowerPointAddIn
             try
             {
                 int count = Application.SlideShowWindows.Count;
-                var candidates = new List<KeyValuePair<IntPtr, long>>();
+                var candidates = new List<IntPtr>();
                 for (int i = 1; i <= count; i++)
-                {
-                    IntPtr hwnd = (IntPtr)Application.SlideShowWindows[i].HWND;
-                    RECT rect;
-                    long area = 0;
-                    if (GetClientRect(hwnd, out rect))
-                        area = (long)Math.Max(0, rect.Right - rect.Left) * Math.Max(0, rect.Bottom - rect.Top);
-                    if (area <= 0 && GetWindowRect(hwnd, out rect))
-                        area = (long)Math.Max(0, rect.Right - rect.Left) * Math.Max(0, rect.Bottom - rect.Top);
-                    candidates.Add(new KeyValuePair<IntPtr, long>(hwnd, area));
-                }
-                candidates.Sort((a, b) => b.Value.CompareTo(a.Value));
-                if (candidates.Count > 0) mainHwnd = candidates[0].Key;
-                if (candidates.Count > 1) presenterHwnd = candidates[1].Key;
+                    candidates.Add((IntPtr)Application.SlideShowWindows[i].HWND);
+
+                PPTAddinCommon.WebDisplayHelper.PickSlideshowWindows(
+                    candidates, out mainHwnd, out presenterHwnd);
             }
             catch { }
         }
@@ -1321,7 +1296,7 @@ namespace PowerPointAddIn
                 // 裁剪后至少保证覆盖层留在某块真实屏幕上，不会“突然消失”。
                 try
                 {
-                    var virtualScreen = SystemInformation.VirtualScreen;
+                    var virtualScreen = PPTAddinCommon.WebDisplayHelper.GetVirtualScreenBounds();
                     if (absLeft < virtualScreen.Left) { width -= virtualScreen.Left - absLeft; absLeft = virtualScreen.Left; }
                     if (absTop < virtualScreen.Top) { height -= virtualScreen.Top - absTop; absTop = virtualScreen.Top; }
                     if (absLeft + width > virtualScreen.Right) width = virtualScreen.Right - absLeft;
@@ -1346,6 +1321,9 @@ namespace PowerPointAddIn
 
                 Action apply = () =>
                 {
+                    // 覆盖层跨到不同 DPI 的显示器时，通知 WebView2 刷新设备缩放。
+                    // 内部按 DPI 变化去重，同页每 200ms 对齐不会反复刷新。
+                    try { form.RefreshDpiForMonitor(); } catch { }
                     if (!form.Visible)
                         form.Visible = true;
                     // 顶层拥有者窗口：用屏幕绝对物理像素定位，HWND_TOPMOST 保证置于放映窗口之上

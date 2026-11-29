@@ -409,6 +409,23 @@ namespace PowerPointAddIn
 
             this.StartPosition = FormStartPosition.Manual;
         }
+
+        private uint _lastDisplayDpi;
+
+        /// <summary>
+        /// 放映窗口所在显示器 DPI 变化时调用：通知 WebView2 重新计算设备缩放，
+        /// 避免覆盖层跨到不同 DPI 的屏幕后网页模糊或尺寸不跟随。
+        /// </summary>
+        public bool RefreshDpiForMonitor()
+        {
+            try
+            {
+                IntPtr hwnd = OwnerHwnd != IntPtr.Zero ? OwnerHwnd : Handle;
+                return PPTAddinCommon.WebDisplayHelper.RefreshWebViewDpi(
+                    webView21, hwnd, ref _lastDisplayDpi);
+            }
+            catch { return false; }
+        }
         // =====================================================================
         // 关键修复：WebView2 环境（Environment）必须在整个进程内【唯一共享】。
         //
@@ -688,11 +705,10 @@ namespace PowerPointAddIn
                 core.NewWindowRequested += CoreWebView2_NewWindowRequested;
                 core.WebResourceResponseReceived += CoreWebView2_WebResourceResponseReceived;
 
-                // 放映时网页会抢走键盘焦点，吞掉方向键 / ESC / PageUp/Down，
-                // 导致翻页笔、键盘翻页与 ESC 退出全部失效。把这些非输入性功能键
-                // 交回放映窗口；字符、空格、回车、输入法仍留给网页。
+                // ESC 与方向键无条件交回放映窗口；PageUp/PageDown/Home/End 仅在网页
+                // 没有文本输入焦点时交回（兼容翻页笔），字符/空格/回车/输入法留给网页。
                 PPTAddinCommon.WebKeyHandoff.Attach(
-                    webView21,
+                    webView21, core,
                     () => OwnerHwnd,
                     msg => PowerPointAddIn.ThisAddIn.WriteTrace(msg));
 
