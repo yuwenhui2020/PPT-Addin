@@ -108,6 +108,7 @@ wps ppt和ms office powerpoint的支持
 - **便携版**：读取 exe 同目录的 `webview2-portable.config`（找不到时自动写带注释模板）。`mode=auto` 按系统在 `win7=WebView2Runtime\Win7_109`（Win7/8/8.1）与 `win7plus=WebView2Runtime\Win7Plus`（Win10/11）间自动选择；`mode=custom` 用 `custom=` 指定的任意目录；`mode=system` 强制系统 Evergreen。托盘菜单点 WebView2 项可用记事本打开配置，改完重启便携版生效。
 - **放映一次后的提示**：VSTO 设置窗体与任务窗格、便携版托盘菜单与控制面板都会显示「用户自定义 WebView2 已生效（版本/目录）」或「自定义失败，已回退系统 WebView2 保底显示（原因）」。自定义目录不存在、缺少 `msedgewebview2.exe`、版本查询为空或环境创建异常时都会自动回退系统运行时，不会白屏。
 - **两套便携固定版目录**：`WebView2Runtime\Win7_109`（必须 109.0.1518.78）与 `WebView2Runtime\Win7Plus`（Win7 以上平台可用较新固定版，推荐 1.0.3351.48）。微软 CAB 需自行从 Microsoft Update Catalog 下载，然后用 `WebView2Runtime\extract-cab.bat <CAB路径> win7|win7plus` 解包并自动授权 AppContainer。详见 `WebView2Runtime\README.txt`。
+- **原生加载器必须随包分发**：`Microsoft.Web.WebView2.Core.dll` 需要 `runtimes\win-x86|win-x64|win-arm64\native\WebView2Loader.dll`。便携版工程已显式复制这三个 DLL；如果只复制 exe 或漏掉 `runtimes` 子目录，即使系统已装 WebView2 也会误报「未检测到可用的 WebView2 运行时（0x8007007E）」。现在遇到这种情况会在错误详情里直接提示「WebView2Loader.dll 加载失败」，而不是笼统建议重装运行时。
 
 ##### Win7 / Win8.1 兼容性（重要）
 插件本体已降到 .NET Framework 4.6.2，可运行于 Win7 + Office 2013/2016。但 **WebView2 运行时在 Win7/8/8.1 上最高只支持 109.0.1518.78**（110 起要求 Win10+），自动更新版（Evergreen）会升级到不受支持的版本导致网页显示失效。推荐用上面的 **便携内置（固定版）** 方式部署 109 固定版：
@@ -131,6 +132,7 @@ VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对�
 
 - **功能与 VSTO 版对齐**：通过 COM 连接正在运行的 PowerPoint / WPS（先 `PowerPoint.Application`，回退 `Kwpp.Application`），读取 `WebViewContainer_` 占位符；支持新建内置 HTML 占位符、编辑已有占位符的网址与 HTML 全文、放映实时网页、按客户区物理像素精确定位、多 DPI/多屏与演讲者视图分别覆盖、控制指令广播。占位符 Tag 格式与 VSTO 版完全一致，同一份 PPT 两端通用。
 - **入口**：双击托盘图标打开控制面板；托盘右键也可直接新建/编辑占位符、二维码生成器、特殊符号、开关 Web 控制台、切换语言、退出（二维码与符号工具与 VSTO 任务窗格同款）。便携版 Web 控制台使用独立端口 8897/8898/8899，避免与 VSTO 版 8887/8888/8889 冲突。
+- **Office 忙碌重试**：两版的占位符创建与 `Shape.Tags` 读写都通过 `ComRetry.cs` 自动重试 `RPC_E_CALL_REJECTED (0x80010001)` / `RPC_E_SERVERCALL_RETRYLATER (0x8001010A)`，最多 10 秒。这样在 PowerPoint/WPS 正忙（弹模态框、切幻灯片等）时点「添加网页占位符」不会立刻报「被呼叫方拒绝接收呼叫」。
 - **与 VSTO 版互斥**：VSTO 插件启动时持有命名互斥体 `Local\PPTAddin_VstoRunning` 并写心跳文件 `vsto-running.signal`（30 秒刷新）；便携版每秒检测，发现信号有效即暂停自己的实时网页覆盖层，避免双层生效。VSTO 退出或异常崩溃后互斥体自动释放、心跳文件 120 秒后过期，便携版自动恢复。
 - **开机自启动（抗 C 盘还原）**：开启时在 `protable` 目录生成 `enable-autostart.cmd`，并把带 `/autostart` 参数的 exe 路径写入 HKCU Run 键。**请先关闭系统还原再启用**，这样注册表项才会保留；若日后被还原清掉，可手工运行该脚本补回。
 - **取消自启动的正确方式**：取消时**不删除注册表项**（C 盘还原会让删除操作白做甚至行为反转），而是在同目录生成**无后缀哨兵文件 `删除我恢复自启动`**。此后由注册表带 `/autostart` 参数拉起的进程检测到该文件会立即退出，实现开机不自启动；人工双击便携版（不带该参数）仍可正常打开控制面板。想恢复自启动时，**删除该哨兵文件**即可，无需重跑脚本。
