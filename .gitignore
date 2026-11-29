@@ -34,3 +34,4 @@ Desktop.ini
 # Public test signing certificate - do not upload
 公开版测试证书.pfx
 *.pfx
+*.snk
