@@ -137,6 +137,45 @@ namespace PowerPointAddIn
         }
 
         /// <summary>
+        /// 为 NavigateToString 注入 &lt;base&gt;，使内置 HTML 里的相对路径脚本/图片/样式
+        /// 能正确解析：file:// 以 HTML 所在目录为基准，http(s) 以原网址为基准，
+        /// 其余情况使用已映射的 http://pptaddin.local/（PPT 同目录资源）。
+        /// CDN 的 https 绝对地址不受影响。
+        /// </summary>
+        private static string PrepareHtmlForNavigation(string html, string url)
+        {
+            if (string.IsNullOrEmpty(html)) return html;
+            if (html.IndexOf("<base", StringComparison.OrdinalIgnoreCase) >= 0) return html;
+
+            string baseHref = null;
+            if (!string.IsNullOrEmpty(url))
+            {
+                if (url.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { baseHref = new Uri(new Uri(url), ".").AbsoluteUri; }
+                    catch { }
+                }
+                else
+                {
+                    Uri absolute;
+                    if (Uri.TryCreate(url, UriKind.Absolute, out absolute) &&
+                        (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
+                        baseHref = absolute.AbsoluteUri;
+                }
+            }
+            if (string.IsNullOrEmpty(baseHref)) baseHref = "http://pptaddin.local/";
+
+            string tag = "<base href=\"" + baseHref.Replace("\"", "%22") + "\">";
+            int head = html.IndexOf("<head", StringComparison.OrdinalIgnoreCase);
+            if (head >= 0)
+            {
+                int gt = html.IndexOf('>', head);
+                if (gt >= 0) return html.Insert(gt + 1, tag);
+            }
+            return tag + html;
+        }
+
+        /// <summary>
         /// 显示一段完整 HTML 源码。url 仍保留，用作相对资源的基准地址与回退地址。
         /// </summary>
         public void NavigateToContent(string url, string html, string htmlHash)
@@ -151,14 +190,16 @@ namespace PowerPointAddIn
                 CurrentUrl = NormalizeUrl(url);
                 CurrentHtmlHash = htmlHash;
                 MapHtmlBaseFolder(CurrentUrl);
+                string prepared = PrepareHtmlForNavigation(html, CurrentUrl);
 
                 if (webView21.CoreWebView2 != null)
                 {
-                    webView21.CoreWebView2.NavigateToString(html);
+                    webView21.CoreWebView2.NavigateToString(prepared);
                 }
                 else
                 {
-                    _pendingHtml = html;
+                    // 已注入 base，初始化完成后直接使用 prepared，不再二次处理。
+                    _pendingHtml = prepared;
                     _pendingUrl = null;
                 }
             }

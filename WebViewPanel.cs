@@ -66,15 +66,76 @@ namespace PowerPointAddIn
             };
             Controls.Add(_lblRuntimeStatus);
 
+            RelayoutPanel();
             UpdateConsoleStatus();
             RefreshRuntimeStatus();
         }
+
+        /// <summary>
+        /// 重新排布任务窗格：输入框 → 网址/本地文件 → 网页全文 → 代码编辑 →
+        /// 控制台/运行时状态 → 二维码。避免旧设计器的绝对坐标互相遮挡，
+        /// 并把“插入网页全文”放在与“添加网页”相邻的显眼位置。
+        /// </summary>
+        private void RelayoutPanel()
+        {
+            const int left = 12;
+            const int width = 250;
+
+            label5.Location = new Point(left, 12);
+            label7.Location = new Point(112, 16);
+            label8.Location = new Point(112, 36);
+
+            label1.Location = new Point(left, 62);
+            txtUrl.Location = new Point(left, 82);
+            txtUrl.Size = new Size(width - 76, 23);
+
+            chkRelativePath.Location = new Point(left, 112);
+            btnBrowse.Location = new Point(left + width - 72, 110);
+            btnBrowse.Size = new Size(72, 24);
+
+            btnAdd.Location = new Point(left, 140);
+            btnAdd.Size = new Size(width, 28);
+
+            label4.AutoSize = false;
+            label4.Location = new Point(left, 176);
+            label4.Size = new Size(width, 62);
+            label4.Text = AddinL10n.T(
+                "添加网页：输入 http(s)/file 网址，或点“选择文件”使用本地 HTML。内置网页全文请点下方按钮。",
+                "Add web page: enter an http(s)/file URL, or pick a local HTML file. Use the button below to embed full HTML.");
+
+            _btnAddCode.Location = new Point(left, 244);
+            _btnAddCode.Size = new Size(width, 30);
+            _btnEditCode.Location = new Point(left, 278);
+            _btnEditCode.Size = new Size(width, 30);
+
+            label6.Location = new Point(left, 320);
+            label9.Location = new Point(left + width - 50, 320);
+            _btnWebView2Settings.Location = new Point(left, 342);
+            _btnWebView2Settings.Size = new Size(width, 28);
+
+            _lblRuntimeStatus.Location = new Point(left, 376);
+            _lblRuntimeStatus.Size = new Size(width, 38);
+            _lblRuntimeStatus.AutoEllipsis = false;
+
+            btnToggleConsole.Location = new Point(left, 420);
+            btnToggleConsole.Size = new Size(width, 28);
+            lblConsoleStatus.AutoSize = false;
+            lblConsoleStatus.Location = new Point(left, 454);
+            lblConsoleStatus.Size = new Size(width, 76);
+            qrCodePictureBox.Location = new Point(left, 536);
+            qrCodePictureBox.Size = new Size(width, 190);
+
+            // 旧版本遗留的宽高输入框已不再使用（占位符在幻灯片上直接拖动缩放）。
+            foreach (var c in new Control[] { label2, label3, numWidth, numHeight })
+                c.Visible = false;
+        }
+
         private void UpdateEditButtonText()
         {
             if (_btnEditCode != null && !_btnEditCode.IsDisposed)
                 _btnEditCode.Text = AddinL10n.T("编辑网页代码（网址/HTML全文）", "Edit web code (URL / full HTML)");
             if (_btnAddCode != null && !_btnAddCode.IsDisposed)
-                _btnAddCode.Text = AddinL10n.T("新建内置HTML占位符", "Insert inline HTML placeholder");
+                _btnAddCode.Text = AddinL10n.T("插入网页全文（HTML/CSS/JS）", "Insert full web page (HTML/CSS/JS)");
             if (_btnWebView2Settings != null && !_btnWebView2Settings.IsDisposed)
                 _btnWebView2Settings.Text = AddinL10n.T("WebView2 设置（系统/自定义，查看放映结果）",
                     "WebView2 settings (system/custom, show result)");

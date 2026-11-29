@@ -8,6 +8,7 @@
         private System.Windows.Forms.PictureBox qrCodePictureBox;
         private System.Windows.Forms.Button btnToggleConsole;
         private System.Windows.Forms.Label lblConsoleStatus;
+        private System.Windows.Forms.Label label4;
 
         protected override void Dispose(bool disposing)
         {
@@ -20,7 +21,6 @@
 
         private void InitializeComponent()
         {
-            System.Windows.Forms.Label label4;
             this.btnToggleConsole = new System.Windows.Forms.Button();
             this.lblConsoleStatus = new System.Windows.Forms.Label();
             this.qrCodePictureBox = new System.Windows.Forms.PictureBox();

@@ -52,6 +52,21 @@ namespace PowerPointAddIn
             public bool HasHtml { get { return !string.IsNullOrEmpty(Html); } }
         }
 
+        /// <summary>
+        /// 每张幻灯片的网页内容缓存。放映监控每 200ms 触发一次，若每拍都去读
+        /// Shape.Tags（还要 GZip 解压 HTML），CPU 与 COM 往返开销很大。内容只在
+        /// 进入幻灯片或占位符被编辑时读取一次，之后同页只做窗口对齐。
+        /// </summary>
+        private sealed class SlideContentCache
+        {
+            public bool HasPlaceholder;
+            public WebContent Content;
+            public float Left, Top, Width, Height;
+        }
+
+        private readonly Dictionary<int, SlideContentCache> _slideContentCache =
+            new Dictionary<int, SlideContentCache>();
+
         private WebContent ReadWebContent(Microsoft.Office.Interop.PowerPoint.Shape shape)
         {
             string url = ResolveWebViewUrl(PlaceholderHtmlStore.GetUrl(shape));
@@ -62,6 +77,43 @@ namespace PowerPointAddIn
                 Html = html,
                 Hash = string.IsNullOrEmpty(html) ? null : PlaceholderHtmlStore.Fingerprint(html)
             };
+        }
+
+        /// <summary>读取并缓存当前幻灯片的占位符内容/几何；force=true 时强制重读 Tag。</summary>
+        private SlideContentCache EnsureSlideContent(Microsoft.Office.Interop.PowerPoint.Slide slide, bool force = false)
+        {
+            if (slide == null) return null;
+            int sid = slide.SlideID;
+            SlideContentCache cached;
+            if (!force && _slideContentCache.TryGetValue(sid, out cached) && cached != null) return cached;
+
+            var entry = new SlideContentCache();
+            try
+            {
+                foreach (Microsoft.Office.Interop.PowerPoint.Shape shape in slide.Shapes)
+                {
+                    if (!IsWebViewPlaceholder(shape)) continue;
+                    entry.HasPlaceholder = true;
+                    entry.Content = ReadWebContent(shape);
+                    entry.Left = OfficeComRetry.Run(() => shape.Left, "Shape.Left");
+                    entry.Top = OfficeComRetry.Run(() => shape.Top, "Shape.Top");
+                    entry.Width = OfficeComRetry.Run(() => shape.Width, "Shape.Width");
+                    entry.Height = OfficeComRetry.Run(() => shape.Height, "Shape.Height");
+                    break;
+                }
+            }
+            catch (Exception ex)
+            {
+                WriteTrace($"[放映缓存] 读取占位符失败: {ex.Message}");
+            }
+            _slideContentCache[sid] = entry;
+            return entry;
+        }
+
+        private void InvalidateSlideContent(Microsoft.Office.Interop.PowerPoint.Slide slide)
+        {
+            if (slide == null) return;
+            _slideContentCache.Remove(slide.SlideID);
         }
 
         [DllImport("user32.dll")]
@@ -376,6 +428,7 @@ namespace PowerPointAddIn
 
                 // 如果幻灯片没有变化，仍要持续重新对齐（放映窗口可能被拖到
                 // 另一块 DPI/尺寸不同的屏幕，或缩放倍率发生变化）。
+                // 但只读取缓存内容/几何，不再每拍扫描 Shapes、解码 HTML。
                 if (_currentSlide != null && _currentSlide.SlideID == currentSlide.SlideID)
                 {
                     RepositionWebViewForSlide(currentSlide);
@@ -384,20 +437,13 @@ namespace PowerPointAddIn
 
                 _currentSlide = currentSlide;
 
-                // 检查当前幻灯片是否有网页占位符
-                bool hasWebView = false;
-                foreach (Microsoft.Office.Interop.PowerPoint.Shape shape in currentSlide.Shapes)
+                // 进入新幻灯片时强制重读一次 Tag（期间用户可能编辑过占位符）。
+                var entry = EnsureSlideContent(currentSlide, true);
+                if (entry != null && entry.HasPlaceholder)
                 {
-                    if (IsWebViewPlaceholder(shape))
-                    {
-                        hasWebView = true;
-                        ShowWebViewForCurrentSlide();
-                        break;
-                    }
+                    ShowWebViewForCurrentSlide(entry);
                 }
-
-                // 如果没有网页占位符，隐藏所有网页（包括当前幻灯片的）
-                if (!hasWebView)
+                else
                 {
                     DisposeWebViewForSlide(currentSlide);
                     HideAllWebViews();
@@ -556,6 +602,7 @@ namespace PowerPointAddIn
 
         private void Application_PresentationOpen(Presentation Pres)
         {
+            _slideContentCache.Clear();
             // 只存储形状信息，不创建WebView
             foreach (Slide slide in Pres.Slides)
             {
@@ -606,6 +653,7 @@ namespace PowerPointAddIn
                 PlaceholderHtmlStore.WriteHtml(shape, html);
                 PlaceholderHtmlStore.SetTag(shape, "WebViewWidth", width.ToString());
                 PlaceholderHtmlStore.SetTag(shape, "WebViewHeight", height.ToString());
+                InvalidateSlideContent(slide);
 
                 OfficeComRetry.Run(() =>
                 {
@@ -727,6 +775,7 @@ namespace PowerPointAddIn
                     PlaceholderHtmlStore.WriteHtml(target, editor.UseHtml ? editor.Html : null);
                     PlaceholderHtmlStore.SetTag(target, "WebViewWidth", ((int)target.Width).ToString());
                     PlaceholderHtmlStore.SetTag(target, "WebViewHeight", ((int)target.Height).ToString());
+                    InvalidateSlideContent(slide);
 
                     // 放映中编辑：立即重建当前页覆盖层，使修改当场生效。
                     if (_isInSlideShow && Application.SlideShowWindows.Count > 0)
@@ -915,7 +964,7 @@ namespace PowerPointAddIn
             return storedUrl;
         }
 
-        private void ShowWebViewForCurrentSlide()
+        private void ShowWebViewForCurrentSlide(SlideContentCache cache = null)
         {
             if (!_isInSlideShow || Application.SlideShowWindows.Count == 0) return;
 
@@ -924,33 +973,19 @@ namespace PowerPointAddIn
                 var slideShowWindow = Application.SlideShowWindows[1];
                 var currentSlide = slideShowWindow.View.Slide;
 
-                // 获取放映窗口所在的屏幕信息
-                var screenBounds = GetSlideShowScreenBounds();
-                var screen = Screen.FromRectangle(screenBounds);
-
                 // 仅隐藏其它幻灯片的网页覆盖层，【不释放】其 WebView2 实例与已加载页面。
                 // 这样在同一次放映内切换页面、或退出放映模式后再次进入时，已加载的页面保持驻留，
                 // 重新显示即可瞬时复用、无需重新加载、不浪费网络开销。
                 // 所有 WebView2 实例只在 PowerPoint 关闭（ThisAddIn_Shutdown）时才统一释放。
                 HideAllWebViewsExcept(currentSlide);
 
-                // 检查当前幻灯片是否有网页控件（只取第一个 WebViewContainer_ 占位符）
-                Microsoft.Office.Interop.PowerPoint.Shape webShape = null;
-                WebContent webContent = null;
-                int webWidth = 0, webHeight = 0;
-                foreach (Microsoft.Office.Interop.PowerPoint.Shape shape in currentSlide.Shapes)
-                {
-                    if (IsWebViewPlaceholder(shape))
-                    {
-                        webShape = shape;
-                        webContent = ReadWebContent(shape);
-                        webWidth = ParseTagInt(shape, "WebViewWidth", (int)shape.Width);
-                        webHeight = ParseTagInt(shape, "WebViewHeight", (int)shape.Height);
-                        break;
-                    }
-                }
+                // 使用缓存的首个占位符内容/几何；同一次放映内不再重复读取 Tag。
+                var entry = cache ?? EnsureSlideContent(currentSlide, true);
+                if (entry == null || !entry.HasPlaceholder) return;
+                WebContent webContent = entry.Content;
+                int webWidth = (int)entry.Width, webHeight = (int)entry.Height;
 
-                if (webShape != null)
+                if (webContent != null)
                 {
                     // 为"每一个放映窗口"各创建一个覆盖层：
                     // 处于放映状态时窗口可能不止一个（例如演讲者视图 + 全屏观众窗口），
@@ -985,7 +1020,7 @@ namespace PowerPointAddIn
                             }
 
                             // 计算位置和大小（按该窗口自身的客户区/所在屏幕 DPI 精确覆盖占位符）
-                            CalculateAndSetWebViewPosition(form, webShape, currentSlide, screenBounds, screen, winHwnd);
+                            PositionWebView(form, entry, currentSlide, winHwnd);
                         }
                         catch (Exception ex)
                         {
@@ -1189,6 +1224,25 @@ namespace PowerPointAddIn
         private void PositionWebView(WebBrowserForm form, Microsoft.Office.Interop.PowerPoint.Shape shape,
             Slide currentSlide, IntPtr hwnd)
         {
+            PositionWebView(form,
+                OfficeComRetry.Run(() => shape.Left, "Shape.Left"),
+                OfficeComRetry.Run(() => shape.Top, "Shape.Top"),
+                OfficeComRetry.Run(() => shape.Width, "Shape.Width"),
+                OfficeComRetry.Run(() => shape.Height, "Shape.Height"),
+                currentSlide, hwnd);
+        }
+
+        /// <summary>用缓存的占位符几何定位，避免每次定时对齐都访问 COM Shape。</summary>
+        private void PositionWebView(WebBrowserForm form, SlideContentCache entry,
+            Slide currentSlide, IntPtr hwnd)
+        {
+            if (entry == null) return;
+            PositionWebView(form, entry.Left, entry.Top, entry.Width, entry.Height, currentSlide, hwnd);
+        }
+
+        private void PositionWebView(WebBrowserForm form, float shapeLeft, float shapeTop,
+            float shapeWidthPoints, float shapeHeightPoints, Slide currentSlide, IntPtr hwnd)
+        {
             try
             {
                 // 幻灯片页面尺寸(磅, 1 磅 = 1/72 英寸)
@@ -1233,10 +1287,10 @@ namespace PowerPointAddIn
                     float slideOffsetY = (effClientH - slideHeight * scale) / 2f;
 
                     // 占位符号在桌面上的绝对物理像素坐标与尺寸
-                    absLeft = effOriginX + (int)Math.Round(slideOffsetX + shape.Left * scale);
-                    absTop = effOriginY + (int)Math.Round(slideOffsetY + shape.Top * scale);
-                    width = (int)Math.Round(shape.Width * scale);
-                    height = (int)Math.Round(shape.Height * scale);
+                    absLeft = effOriginX + (int)Math.Round(slideOffsetX + shapeLeft * scale);
+                    absTop = effOriginY + (int)Math.Round(slideOffsetY + shapeTop * scale);
+                    width = (int)Math.Round(shapeWidthPoints * scale);
+                    height = (int)Math.Round(shapeHeightPoints * scale);
                     if (width < 1) width = 1;
                     if (height < 1) height = 1;
 
@@ -1317,36 +1371,21 @@ namespace PowerPointAddIn
         /// </summary>
         private void RepositionWebViewForSlide(Slide slide)
         {
-            RepositionWebViewInDict(_activeWebViews, slide);
-            RepositionWebViewInDict(_presenterViewWebViews, slide);
+            var entry = EnsureSlideContent(slide);
+            RepositionWebViewInDict(_activeWebViews, slide, entry);
+            RepositionWebViewInDict(_presenterViewWebViews, slide, entry);
         }
         /// <summary>
         /// 同一张幻灯片时，按当前放映窗口实时重新对齐 WebView。
         /// 对每个窗口（全屏 + 演讲者视图）各自用其记录的窗口句柄重新定位，
         /// 这样即使放映窗口被拖动到另一块 DPI/尺寸不同的屏幕、或跨屏移动，网页也始终精确覆盖占位符。
         /// </summary>
-        private void RepositionWebViewInDict(Dictionary<Slide, WebBrowserForm> dict, Slide slide)
+        private void RepositionWebViewInDict(Dictionary<Slide, WebBrowserForm> dict, Slide slide, SlideContentCache entry)
         {
             try
             {
                 if (!_isInSlideShow || Application.SlideShowWindows.Count == 0) return;
-
-                // 找到当前幻灯片的网页占位符（含 URL/尺寸）
-                Microsoft.Office.Interop.PowerPoint.Shape webShape = null;
-                WebContent webContent = null;
-                int webWidth = 0, webHeight = 0;
-                foreach (Microsoft.Office.Interop.PowerPoint.Shape shape in slide.Shapes)
-                {
-                    if (IsWebViewPlaceholder(shape))
-                    {
-                        webShape = shape;
-                        webContent = ReadWebContent(shape);
-                        webWidth = ParseTagInt(shape, "WebViewWidth", (int)shape.Width);
-                        webHeight = ParseTagInt(shape, "WebViewHeight", (int)shape.Height);
-                        break;
-                    }
-                }
-                if (webShape == null) return;
+                if (entry == null || !entry.HasPlaceholder || entry.Content == null) return;
 
                 bool isPresenter = (dict == _presenterViewWebViews);
 
@@ -1383,7 +1422,8 @@ namespace PowerPointAddIn
                 if (winHwnd == IntPtr.Zero) return;
 
                 // 获取或创建该窗口对应的覆盖层（演讲者视图在放映中途才出现时也能补建）
-                var form = GetOrCreateWebViewForSlide(slide, webContent, webWidth, webHeight, isPresenter);
+                var form = GetOrCreateWebViewForSlide(slide, entry.Content,
+                    (int)entry.Width, (int)entry.Height, isPresenter);
 
                 // 若记录的窗口句柄已失效或与当前窗口不一致（演讲者视图关闭/窗口被重建），重新挂靠
                 if (form.OwnerHwnd != winHwnd || !IsWindow(form.OwnerHwnd))
@@ -1393,7 +1433,7 @@ namespace PowerPointAddIn
                     else form.SetAsOverlayWindow(winHwnd);
                 }
 
-                PositionWebView(form, webShape, slide, form.OwnerHwnd);
+                PositionWebView(form, entry, slide, form.OwnerHwnd);
             }
             catch { }
         }
@@ -1456,6 +1496,7 @@ namespace PowerPointAddIn
             // 这样在不关闭 PowerPoint 的前提下重新进入放映模式时，网页保持已加载状态、
             // 直接复用显示，无需重新加载。仅当 PowerPoint 应用程序关闭（ThisAddIn_Shutdown）时才彻底释放。
             _currentSlide = null;
+            _slideContentCache.Clear();
             // 放映结束后刷新任务窗格：显示本次用的是用户自定义 WebView2 还是回退了系统保底。
             RefreshRuntimeStatusSafely();
         }
