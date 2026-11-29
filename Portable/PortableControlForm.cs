@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using PPTAddinCommon;
 
@@ -11,6 +12,27 @@ namespace PPTAddinPortable
     /// </summary>
     internal partial class PortableControlForm : Form
     {
+        // 控制面板是便携版唯一主界面：托盘双击、托盘菜单等所有入口共用同一实例。
+        private static PortableControlForm _instance;
+        internal static PortableControlForm Instance
+        {
+            get { return _instance != null && !_instance.IsDisposed ? _instance : null; }
+        }
+
+        // Win32 前置辅助：先临时置顶再取消置顶，使窗口出现在其他窗口之前，
+        // 但不会像 TopMost 那样一直压在最上层。
+        private const uint SW_RESTORE = 9;
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        private static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, uint nCmdShow);
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd,
+            IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
         private readonly MainForm _host;
         private readonly Label _status = new Label();
         private readonly IosCard _statusCard = new IosCard();
@@ -19,10 +41,13 @@ namespace PPTAddinPortable
         private readonly IosCard _hintCard = new IosCard();
         private readonly Dictionary<IosCard, Label> _titles = new Dictionary<IosCard, Label>();
         private readonly Label _hint;
+        private readonly System.Windows.Forms.Timer _layoutTimer =
+            new System.Windows.Forms.Timer { Interval = 40 };
 
         public PortableControlForm(MainForm host)
         {
             _host = host;
+            _instance = this;
             AppIcon.ApplyTo(this);
             Text = AppL10n.T("PPTAddin 便携版 - 控制面板", "PPTAddin Portable - Control panel");
             Size = new Size(560, 640);
@@ -71,9 +96,49 @@ namespace PPTAddinPortable
             };
             _hintCard.Controls.Add(_hint);
 
-            Resize += (s, e) => LayoutCards();
+            // 拖动窗口边界时 Resize 高频触发，合并为一次延迟重排；
+            // 文字测量与 SetBounds 只在定时器到期时执行，减少重绘次数。
+            _layoutTimer.Tick += (s, e) =>
+            {
+                _layoutTimer.Stop();
+                if (!IsDisposed) LayoutCards();
+            };
+            Resize += (s, e) =>
+            {
+                if (IsDisposed) return;
+                _layoutTimer.Stop();
+                _layoutTimer.Start();
+            };
             LayoutCards();
             RefreshStatus();
+        }
+
+        /// <summary>
+        /// 重复唤起时只恢复并前置既有主界面，不新建窗口；临时 TopMost 切换只影响这一次 stacking，
+        /// 调用结束后窗口仍是普通层级，不会一直置顶。
+        /// </summary>
+        internal void ActivateMainWindow()
+        {
+            try
+            {
+                if (IsDisposed) return;
+                if (!Visible) Show();
+                if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, SW_RESTORE);
+                uint flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE;
+                SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, flags);
+                SetWindowPos(Handle, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+                SetForegroundWindow(Handle);
+                BringToFront();
+                RefreshStatus();
+            }
+            catch (Exception ex) { PortableTrace.WriteLine("[便携版] 主界面前置失败: " + ex.Message); }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (ReferenceEquals(_instance, this)) _instance = null;
+            try { _layoutTimer.Stop(); _layoutTimer.Dispose(); } catch { }
+            base.OnFormClosed(e);
         }
 
         private void RegisterCard(IosCard card, string title)
@@ -130,37 +195,46 @@ namespace PPTAddinPortable
 
         private void LayoutCards()
         {
-            int cardW = Math.Max(240, ClientSize.Width - 28);
-            int y = 12;
-            var cards = new[] { _statusCard, _editCard, _extraCard, _hintCard };
-            foreach (var card in cards)
+            SuspendLayout();
+            try
             {
-                card.Location = new Point(14, y);
-                card.Width = cardW;
-
-                int innerW = Math.Max(80, cardW - card.Padding.Left - card.Padding.Right);
-                Label title;
-                _titles.TryGetValue(card, out title);
-                if (title != null) title.SetBounds(card.Padding.Left, card.Padding.Top, innerW, 20);
-                int cy = card.Padding.Top + 26;
-
-                foreach (Control child in card.Controls)
+                int cardW = Math.Max(240, ClientSize.Width - 28);
+                int y = 12;
+                var cards = new[] { _statusCard, _editCard, _extraCard, _hintCard };
+                foreach (var card in cards)
                 {
-                    if (child == title) continue;
-                    int h;
-                    var button = child as IosButton;
-                    var check = child as CheckBox;
-                    if (button != null)
-                        h = IosLayout.MeasureButtonHeight(button.Text, button.Font, innerW, 32);
-                    else if (check != null)
-                        h = IosLayout.MeasureLabelHeight(check.Text, check.Font, innerW, 20) + 4;
-                    else
-                        h = IosLayout.MeasureLabelHeight(child.Text, child.Font, innerW, 20);
-                    child.SetBounds(card.Padding.Left, cy, innerW, h);
-                    cy += h + 8;
+                    card.Location = new Point(14, y);
+                    card.Width = cardW;
+
+                    int innerW = Math.Max(80, cardW - card.Padding.Left - card.Padding.Right);
+                    Label title;
+                    _titles.TryGetValue(card, out title);
+                    if (title != null) title.SetBounds(card.Padding.Left, card.Padding.Top, innerW, 20);
+                    int cy = card.Padding.Top + 26;
+
+                    foreach (Control child in card.Controls)
+                    {
+                        if (child == title) continue;
+                        int h;
+                        var button = child as IosButton;
+                        var check = child as CheckBox;
+                        if (button != null)
+                            h = IosLayout.MeasureButtonHeight(button.Text, button.Font, innerW, 32);
+                        else if (check != null)
+                            h = IosLayout.MeasureLabelHeight(check.Text, check.Font, innerW, 20) + 4;
+                        else
+                            h = IosLayout.MeasureLabelHeight(child.Text, child.Font, innerW, 20);
+                        child.SetBounds(card.Padding.Left, cy, innerW, h);
+                        cy += h + 8;
+                    }
+                    card.Height = Math.Max(70, cy + card.Padding.Bottom - 8);
+                    y = card.Bottom + 12;
                 }
-                card.Height = Math.Max(70, cy + card.Padding.Bottom - 8);
-                y = card.Bottom + 12;
+            }
+            finally
+            {
+                // 所有 SetBounds 在挂起期间完成，最后一次性提交，减少拖动时的重绘次数。
+                ResumeLayout(true);
             }
         }
 

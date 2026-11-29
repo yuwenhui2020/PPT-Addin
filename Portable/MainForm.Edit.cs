@@ -28,13 +28,21 @@ namespace PPTAddinPortable
             menu.Items.Add(new ToolStripSeparator());
         }
 
+        /// <summary>
+        /// 所有入口（托盘双击、托盘菜单）共用一个主界面；已打开时只恢复并前置，
+        /// 不重复创建窗口，也不会留下多个控制面板。
+        /// </summary>
         internal void OpenControlForm()
         {
             try
             {
-                var form = new PortableControlForm(this);
-                form.Show();
-                form.BringToFront();
+                var form = PortableControlForm.Instance;
+                if (form == null)
+                {
+                    form = new PortableControlForm(this);
+                    form.Show();
+                }
+                form.ActivateMainWindow();
             }
             catch (Exception ex) { PortableTrace.WriteLine("[便携版] 打开控制面板失败: " + ex.Message); }
         }
