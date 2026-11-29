@@ -112,6 +112,9 @@
     <Compile Include="..\AppUi.cs">
       <Link>AppUi.cs</Link>
     </Compile>
+    <Compile Include="..\WebKeyHandoff.cs">
+      <Link>WebKeyHandoff.cs</Link>
+    </Compile>
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="QRCodePanel.resx">

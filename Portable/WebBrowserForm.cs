@@ -647,6 +647,14 @@ namespace PPTAddinPortable
                 core.NewWindowRequested += CoreWebView2_NewWindowRequested;
                 core.WebResourceResponseReceived += CoreWebView2_WebResourceResponseReceived;
 
+                // 放映时网页会抢走键盘焦点，吞掉方向键 / ESC / PageUp/Down，
+                // 导致翻页笔、键盘翻页与 ESC 退出全部失效。把这些非输入性功能键
+                // 交回放映窗口；字符、空格、回车、输入法仍留给网页。
+                PPTAddinCommon.WebKeyHandoff.Attach(
+                    webView21,
+                    () => OwnerHwnd,
+                    msg => PortableTrace.WriteLine(msg));
+
                 // 进程崩溃/无响应：“资源加载失败”的常见根因之一，必须捕获
                 core.ProcessFailed += (s, e) =>
                 {

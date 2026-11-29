@@ -304,6 +304,7 @@
       <LogicalName>PPTAddin.icon.ico</LogicalName>
     </EmbeddedResource>
     <Compile Include="AppUi.cs" />
+    <Compile Include="WebKeyHandoff.cs" />
     <None Include="packages.config" />
     <None Include="PPT网页插件发行版.pfx" />
     <None Include="PPT网页插件发行版密钥.snk" />
