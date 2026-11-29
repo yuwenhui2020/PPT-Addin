@@ -531,6 +531,29 @@ namespace PowerPointAddIn
         {
             _taskPane.Visible = !_taskPane.Visible;
         }
+
+        /// <summary>
+        /// 保存 WebView2 运行时选择。已在放映中或还有活动覆盖层时不能热切换共享环境，
+        /// 此时返回 false，由设置界面提示用户重启 PowerPoint 后放映一次再确认结果。
+        /// </summary>
+        public bool ApplyWebView2Settings(bool useCustom, string path)
+        {
+            WebView2RuntimeSettings.Save(useCustom, path);
+            if (_isInSlideShow) return false;
+            try
+            {
+                DisposeAllWebViews();
+                WebBrowserForm.ResetSharedEnvironment();
+                if (_webViewPanel != null) _webViewPanel.RefreshRuntimeStatus();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                WriteTrace($"[WebView2设置] 重置共享环境失败(下次启动生效): {ex.Message}");
+                return false;
+            }
+        }
+
         private void Application_PresentationOpen(Presentation Pres)
         {
             // 只存储形状信息，不创建WebView
@@ -557,6 +580,7 @@ namespace PowerPointAddIn
             // 幻灯片放映开始时，检查当前幻灯片是否有网页控件
             var currentSlide = Wn.View.Slide;
             ShowWebViewForCurrentSlide();
+            RefreshRuntimeStatusSafely();
         }
         private void AddWebViewToSlide(string url, int width, int height)
         {
@@ -1427,6 +1451,18 @@ namespace PowerPointAddIn
             // 这样在不关闭 PowerPoint 的前提下重新进入放映模式时，网页保持已加载状态、
             // 直接复用显示，无需重新加载。仅当 PowerPoint 应用程序关闭（ThisAddIn_Shutdown）时才彻底释放。
             _currentSlide = null;
+            // 放映结束后刷新任务窗格：显示本次用的是用户自定义 WebView2 还是回退了系统保底。
+            RefreshRuntimeStatusSafely();
+        }
+
+        private void RefreshRuntimeStatusSafely()
+        {
+            try
+            {
+                if (_webViewPanel != null && !_webViewPanel.IsDisposed)
+                    _webViewPanel.RefreshRuntimeStatus();
+            }
+            catch { }
         }
         private void ForceHideAllWebViews()
         {

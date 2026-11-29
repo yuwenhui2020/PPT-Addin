@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using Microsoft.Win32;
 
@@ -241,6 +241,19 @@ namespace PowerPointAddIn
                 if (handler != null) handler();
             }
             catch { }
+        }
+
+        /// <summary>任务窗格上的一行摘要，放映结束后即时更新。</summary>
+        public static string DescribeShort(bool chinese)
+        {
+            WebView2Report r = LastReport;
+            if (r == null || !r.HasResult)
+                return chinese ? "WebView2：尚未放映（默认系统运行时）" : "WebView2: no show yet (system default)";
+            if (r.CustomRequested && r.CustomSucceeded && !r.FallbackUsed)
+                return chinese ? "WebView2：自定义运行时已生效 " : "WebView2: custom runtime WORKED";
+            if (r.CustomRequested)
+                return chinese ? "WebView2：自定义失败，已回退系统保底显示" : "WebView2: custom failed, system fallback";
+            return chinese ? "WebView2：系统运行时" : "WebView2: system runtime";
         }
 
         /// <summary>把结果格式化成设置界面的中文/英文提示。</summary>

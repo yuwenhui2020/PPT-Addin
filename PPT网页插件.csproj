@@ -232,6 +232,7 @@
     <Compile Include="AddinL10n.cs" />
     <Compile Include="VstoPortableSignal.cs" />
     <Compile Include="WebView2RuntimeSettings.cs" />
+    <Compile Include="WebView2SettingsForm.cs" />
     <Compile Include="ContactForm.cs">
       <SubType>Form</SubType>
     </Compile>

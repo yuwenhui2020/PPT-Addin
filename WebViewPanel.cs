@@ -14,6 +14,8 @@ namespace PowerPointAddIn
         private string _consoleUrl = "";
         private Button _btnEditCode;
         private Button _btnAddCode;
+        private Button _btnWebView2Settings;
+        private Label _lblRuntimeStatus;
         public WebViewPanel()
         {
             InitializeComponent();
@@ -38,7 +40,34 @@ namespace PowerPointAddIn
             _btnAddCode.Click += (s, e) => Globals.ThisAddIn.AddWebViewCode();
             Controls.Add(_btnAddCode);
 
+            // WebView2 运行时设置：系统 / 用户自定义固定版目录。
+            // 放映一次后本面板与设置窗体都会显示"生效 / 回退系统保底"的结果。
+            _btnWebView2Settings = new Button
+            {
+                Location = new Point(15, 256),
+                Size = new Size(247, 28),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                UseVisualStyleBackColor = true
+            };
+            _btnWebView2Settings.Click += (s, e) =>
+            {
+                using (var form = new WebView2SettingsForm())
+                    form.ShowDialog(this);
+                RefreshRuntimeStatus();
+            };
+            Controls.Add(_btnWebView2Settings);
+
+            _lblRuntimeStatus = new Label
+            {
+                Location = new Point(15, 287),
+                Size = new Size(247, 19),
+                AutoEllipsis = true,
+                ForeColor = Color.MediumBlue
+            };
+            Controls.Add(_lblRuntimeStatus);
+
             UpdateConsoleStatus();
+            RefreshRuntimeStatus();
         }
         private void UpdateEditButtonText()
         {
@@ -46,7 +75,18 @@ namespace PowerPointAddIn
                 _btnEditCode.Text = AddinL10n.T("编辑网页代码（网址/HTML全文）", "Edit web code (URL / full HTML)");
             if (_btnAddCode != null && !_btnAddCode.IsDisposed)
                 _btnAddCode.Text = AddinL10n.T("新建内置HTML占位符", "Insert inline HTML placeholder");
+            if (_btnWebView2Settings != null && !_btnWebView2Settings.IsDisposed)
+                _btnWebView2Settings.Text = AddinL10n.T("WebView2 设置（系统/自定义，查看放映结果）",
+                    "WebView2 settings (system/custom, show result)");
         }
+
+        /// <summary>放映开始/结束后由 ThisAddIn 调用，刷新一行运行时结果摘要。</summary>
+        public void RefreshRuntimeStatus()
+        {
+            if (_lblRuntimeStatus == null || _lblRuntimeStatus.IsDisposed) return;
+            _lblRuntimeStatus.Text = WebView2RuntimeSettings.DescribeShort(AddinL10n.IsChinese);
+        }
+
         public void UpdateConsoleStatus(bool enabled = false, string url = "")
         {
             _consoleEnabled = enabled;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using Microsoft.Win32;
 
@@ -12,7 +12,7 @@ namespace PowerPointAddIn
     {
         private const string PrefKey = @"Software\PPTAddin";
         private const string PrefName = "Language";
-        private static readonly bool IsChinese;
+        private static readonly bool IsChineseLang;
 
         static AddinL10n()
         {
@@ -26,7 +26,7 @@ namespace PowerPointAddIn
                 }
                 catch { lang = "en"; }
             }
-            IsChinese = lang == "zh";
+            IsChineseLang = lang == "zh";
         }
 
         private static string LoadPreference()
@@ -42,9 +42,11 @@ namespace PowerPointAddIn
             catch { return null; }
         }
 
+        public static bool IsChinese { get { return IsChineseLang; } }
+
         public static string T(string zh, string en)
         {
-            return IsChinese ? zh : en;
+            return IsChineseLang ? zh : en;
         }
     }
 }
