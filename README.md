@@ -91,6 +91,14 @@ wps ppt和ms office powerpoint的支持
 - **下载控制**：实时显示下载速度（KB/s 或 MB/s）、已下载大小、进度条与阶段说明；可 **暂停 / 继续 / 取消**。已下载部分保存在 `.partial` 文件，支持 HTTP Range **断点续传**；完成后校验 SHA256（如提供），校验通过才原子落地。
 - **便携版分发**：`build.bat` 会自动把项目根目录 `WebView2Runtime\` 目录打进分发包（如存在）。接收方无需安装系统 WebView2，插件会自动优先加载包内固定版。部署时会自动执行 `icacls` 授权（ALL APPLICATION PACKAGES 等，微软对固定版的强制要求）。
 
+##### WebView2 运行时选择（减少安装耗时 / 使用现成运行时）
+为避免每次部署都下载安装 WebView2，两版都支持直接使用现成的固定版运行时目录，并在放映后给出明确结果：
+
+- **VSTO 插件**：任务窗格点「WebView2 设置（系统/自定义，查看放映结果）」。可勾选「使用系统 WebView2」或「使用用户自定义 WebView2（固定版目录）」，手工浏览或直接「自动查找已部署的固定版运行时」（检查安装目录、程序目录、LocalAppData）。选择保存在注册表，因为 VSTO DLL 运行时会被临时复制，放程序目录的配置文件不可靠。保存时若未在放映，会立即释放覆盖层并重置共享环境，下次放映生效；若正在放映则提示重启 PowerPoint。
+- **便携版**：读取 exe 同目录的 `webview2-portable.config`（找不到时自动写带注释模板）。`mode=auto` 按系统在 `win7=WebView2Runtime\Win7_109`（Win7/8/8.1）与 `win7plus=WebView2Runtime\Win7Plus`（Win10/11）间自动选择；`mode=custom` 用 `custom=` 指定的任意目录；`mode=system` 强制系统 Evergreen。托盘菜单点 WebView2 项可用记事本打开配置，改完重启便携版生效。
+- **放映一次后的提示**：VSTO 设置窗体与任务窗格、便携版托盘菜单与控制面板都会显示「用户自定义 WebView2 已生效（版本/目录）」或「自定义失败，已回退系统 WebView2 保底显示（原因）」。自定义目录不存在、缺少 `msedgewebview2.exe`、版本查询为空或环境创建异常时都会自动回退系统运行时，不会白屏。
+- **两套便携固定版目录**：`WebView2Runtime\Win7_109`（必须 109.0.1518.78）与 `WebView2Runtime\Win7Plus`（Win7 以上平台可用较新固定版，推荐 1.0.3351.48）。微软 CAB 需自行从 Microsoft Update Catalog 下载，然后用 `WebView2Runtime\extract-cab.bat <CAB路径> win7|win7plus` 解包并自动授权 AppContainer。详见 `WebView2Runtime\README.txt`。
+
 ##### Win7 / Win8.1 兼容性（重要）
 插件本体已降到 .NET Framework 4.6.2，可运行于 Win7 + Office 2013/2016。但 **WebView2 运行时在 Win7/8/8.1 上最高只支持 109.0.1518.78**（110 起要求 Win10+），自动更新版（Evergreen）会升级到不受支持的版本导致网页显示失效。推荐用上面的 **便携内置（固定版）** 方式部署 109 固定版：
 
@@ -116,7 +124,7 @@ VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对�
 - **与 VSTO 版互斥**：VSTO 插件启动时持有命名互斥体 `Local\PPTAddin_VstoRunning` 并写心跳文件 `vsto-running.signal`（30 秒刷新）；便携版每秒检测，发现信号有效即暂停自己的实时网页覆盖层，避免双层生效。VSTO 退出或异常崩溃后互斥体自动释放、心跳文件 120 秒后过期，便携版自动恢复。
 - **开机自启动（抗 C 盘还原）**：开启时在 `protable` 目录生成 `enable-autostart.cmd`，并把带 `/autostart` 参数的 exe 路径写入 HKCU Run 键。**请先关闭系统还原再启用**，这样注册表项才会保留；若日后被还原清掉，可手工运行该脚本补回。
 - **取消自启动的正确方式**：取消时**不删除注册表项**（C 盘还原会让删除操作白做甚至行为反转），而是在同目录生成**无后缀哨兵文件 `删除我恢复自启动`**。此后由注册表带 `/autostart` 参数拉起的进程检测到该文件会立即退出，实现开机不自启动；人工双击便携版（不带该参数）仍可正常打开控制面板。想恢复自启动时，**删除该哨兵文件**即可，无需重跑脚本。
-- **便携 WebView2**：若 `protable\WebView2Runtime\` 存在固定版运行时，载荷会自动使用它，不依赖系统 WebView2（Win7/8/8.1 请用 109 固定版）。
+- **便携 WebView2 选择**：托盘菜单的 WebView2 项打开同目录 `webview2-portable.config`；默认 `mode=auto` 会按系统在 `Win7_109` / `Win7Plus` 两个固定版目录间选择，无可用目录时回退系统 WebView2。放映一次后菜单直接显示生效或回退结果。
 
 ##### 卸载
 打开[PowerPoint]-[文件]菜单-右下角[选项]-左侧[加载项]-管理:COM加载项[转到]-左侧[PowerPointAddIn]-右侧[删除]
@@ -193,6 +201,7 @@ VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对�
 - **多屏与演讲者视图**：按窗口面积识别大屏/演讲者视图，虚拟桌面范围裁剪，控制指令广播到所有覆盖层，网页可通过 `window.onPptAddinControl` 做精确同步。
 - **免注册便携版**：新增 `Portable/` 工程，显示与编辑逻辑从 VSTO 版逐项对齐；支持抗还原自启动哨兵与 VSTO 互斥信号。
 - **默认安装盘符改为 D**：规避教学机 C 盘自动还原导致升级失效。
+- **WebView2 运行时可选来源**：VSTO 设置界面支持系统 Evergreen / 用户自定义固定版目录，便携版支持同目录配置文件；放映后提示生效或回退系统保底，提供 Win7_109 与 Win7Plus 两套便携固定版目录。
 
 ### 开发者二次开发指南
 
@@ -207,6 +216,11 @@ VSTO 安装/注册在受限教学机上往往不可行，因此提供功能对�
 | `Ribbon1.xml` / `Ribbon1.cs` | 功能区按钮与双语标签回调。 |
 | `VstoPortableSignal.cs` | 插件运行时向便携版释放互斥信号（命名互斥体 + 心跳文件）。 |
 | `Portable/*.cs` | 便携版全部源码：托盘主循环、编辑、覆盖层、Web 控制台、自启动哨兵。 |
+| `WebView2RuntimeSettings.cs` | VSTO 的运行时选择注册表设置、固定版目录校验、放映结果记录与文案。 |
+| `WebView2SettingsForm.cs` | VSTO 的 WebView2 设置窗体（系统/自定义、浏览/自动查找、结果刷新）。 |
+| `WebView2Runtime/` | 两套便携固定版目录（Win7_109 / Win7Plus）与 `extract-cab.bat` 解包授权脚本。 |
+| `Portable/WebView2RuntimeSettings.cs` | 便携版同目录配置文件解析（auto/custom/system）与回退结果记录。 |
+| `Portable/webview2-portable.config` | 便携版运行时配置文件，构建时复制到 `protable\`。 |
 
 #### 占位符存储格式（形状 Tag）
 | Tag 名称 | 含义 |
@@ -243,7 +257,8 @@ window.onPptAddinControl = function (evt) {
 - 诊断日志：`%LOCALAPPDATA%\PPT-Addin\webview.log`，记录 WebView2 初始化、导航、资源失败、JS 异常、控制桥与定位 DPI。
 - 版本确认：修改核心逻辑后请递增 `ThisAddIn.BuildMarker`，首次加载会弹出版本提示，便于确认 PowerPoint 加载的是新 DLL。
 - 便携版日志：`%LOCALAPPDATA%\PPT-Addin\portable.log`。互斥信号常量在 `VstoPortableSignal.cs` 与 `Portable/VstoSignal.cs` 两处，修改必须同步。
-- 回滚点：`62abe43`（便携版显示核心）、`1240a34`（编辑/内置HTML）、`0ecdd94`（控制台/自启动）、`112d565`（互斥信号）、`42248d2`（D 盘安装）均为独立提交，可用 `git revert` 精确回退。
+- 回滚点：`62abe43`（便携版显示核心）、`1240a34`（编辑/内置HTML）、`0ecdd94`（控制台/自启动）、`112d565`（互斥信号）、`42248d2`（D 盘安装）、`23309c1`（运行时选择核心）、`a4cc8b3`（VSTO 设置界面）、`d7507ac`（便携版配置）均为独立提交，可用 `git revert` 精确回退。
+- 运行时选择协议：`WebView2RuntimeSettings.Select()` 返回 browserExecutableFolder（null 表示系统）；`RecordOutcome()` 持久化/广播结果。修改两套实现（VSTO 与 Portable）时必须保持 `mode`、目录名和回退语义一致。
 
 ### 免责声明
 本产品使用MIT开源协议，承诺**永远免费和无广告，以最精简的形式出现在大家眼中**
