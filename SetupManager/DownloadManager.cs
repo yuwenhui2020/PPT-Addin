@@ -80,44 +80,70 @@ namespace PPTAddinSetup
 
             try
             {
+                // 只接受 HTTPS 下载地址，防止明文 HTTP 被中间人替换安装包（本程序以管理员权限运行）。
+                if (!IsHttpsUrl(url))
+                    throw new InvalidOperationException(L10n.T("下载失败：只允许 HTTPS 地址， refusing insecure URL.",
+                                                               "Download refused: HTTPS required."));
+
                 SetState(DownloadState.Downloading);
                 var dir = Path.GetDirectoryName(dest);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
                 long existing = File.Exists(temp) ? new FileInfo(temp).Length : 0;
-                var req = (HttpWebRequest)WebRequest.Create(url);
-                req.Timeout = 30000;
-                req.ReadWriteTimeout = 30000;
-                req.UserAgent = "PPTAddin-SetupManager/1.0";
-                req.Accept = "*/*";
-                _currentRequest = req;
-                if (existing > 0) req.AddRange(existing); // 断点续传
-
                 long total = -1;
-                HttpWebResponse resp;
-                try
+                bool isResume = false;
+                HttpWebResponse resp = null;
+                // 最多两次：第一次尝试断点续传；若服务器不支持或 Content-Range 不匹配，
+                // 丢弃 partial 后不带 Range 重新完整下载。
+                for (int attempt = 0; attempt < 2 && resp == null; attempt++)
                 {
-                    resp = (HttpWebResponse)req.GetResponse();
-                }
-                catch (WebException wex) when (wex.Response is HttpWebResponse && existing > 0)
-                {
-                    // 服务器不支持 Range：丢弃 partial，重新完整下载
-                    ((HttpWebResponse)wex.Response).Dispose();
-                    existing = 0;
-                    if (File.Exists(temp)) File.Delete(temp);
-                    req = (HttpWebRequest)WebRequest.Create(url);
+                    var req = (HttpWebRequest)WebRequest.Create(url);
                     req.Timeout = 30000;
                     req.ReadWriteTimeout = 30000;
                     req.UserAgent = "PPTAddin-SetupManager/1.0";
+                    req.Accept = "*/*";
                     _currentRequest = req;
-                    resp = (HttpWebResponse)req.GetResponse();
+                    if (attempt == 0 && existing > 0) req.AddRange(existing); // 断点续传
+
+                    HttpWebResponse candidate;
+                    try
+                    {
+                        candidate = (HttpWebResponse)req.GetResponse();
+                    }
+                    catch (WebException wex) when (wex.Response is HttpWebResponse && attempt == 0 && existing > 0)
+                    {
+                        ((HttpWebResponse)wex.Response).Dispose();
+                        existing = 0;
+                        if (File.Exists(temp)) File.Delete(temp);
+                        continue; // 第二次不带 Range 重试
+                    }
+
+                    if (candidate.StatusCode != HttpStatusCode.OK && candidate.StatusCode != HttpStatusCode.PartialContent)
+                    {
+                        candidate.Dispose();
+                        throw new IOException("HTTP " + (int)candidate.StatusCode);
+                    }
+
+                    isResume = candidate.StatusCode == HttpStatusCode.PartialContent && existing > 0;
+                    if (isResume)
+                    {
+                        // 服务器返回的 Content-Range 起始偏移必须与本地断点一致，
+                        // 否则这次响应是从错误偏移开始的片段，丢弃 partial 重新完整下载。
+                        string cr = candidate.Headers[HttpResponseHeader.ContentRange];
+                        long start;
+                        if (!TryParseContentRangeStart(cr, out start) || start != existing)
+                        {
+                            candidate.Dispose();
+                            existing = 0;
+                            if (File.Exists(temp)) File.Delete(temp);
+                            continue; // 第二次不带 Range 重试
+                        }
+                    }
+                    resp = candidate;
                 }
+                if (resp == null) throw new IOException("下载响应无效（多次重试失败）。");
                 using (resp)
                 {
-                    if (resp.StatusCode != HttpStatusCode.OK && resp.StatusCode != HttpStatusCode.PartialContent)
-                        throw new IOException("HTTP " + (int)resp.StatusCode);
-
-                    bool isResume = resp.StatusCode == HttpStatusCode.PartialContent && existing > 0;
                     if (!isResume) existing = 0;
                     long lengthHeader = resp.ContentLength;
                     total = isResume && lengthHeader > 0 ? existing + lengthHeader : lengthHeader;
@@ -239,6 +265,25 @@ namespace PPTAddinSetup
             }
             catch { }
             if (IsBusy) SetState(DownloadState.Cancelled);
+        }
+
+        /// <summary>解析 Content-Range: bytes START-END/TOTAL 的起始偏移。</summary>
+        private static bool TryParseContentRangeStart(string header, out long start)
+        {
+            start = 0;
+            if (string.IsNullOrWhiteSpace(header)) return false;
+            var m = System.Text.RegularExpressions.Regex.Match(header, @"^bytes\s+(\d+)-\d+/(?:\d+|\*)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!m.Success) return false;
+            return long.TryParse(m.Groups[1].Value, out start);
+        }
+
+        /// <summary>仅允许 https  scheme 的绝对 URL，拒绝 http/ftp/file 等不安全来源。</summary>
+        internal static bool IsHttpsUrl(string url)
+        {
+            Uri uri;
+            return !string.IsNullOrWhiteSpace(url) &&
+                   Uri.TryCreate(url, UriKind.Absolute, out uri) &&
+                   string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
         }
 
         public static string ComputeSha256(string path)

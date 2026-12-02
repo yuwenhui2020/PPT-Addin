@@ -55,18 +55,30 @@ namespace PPTAddinSetup
             return 0;
         }
 
+        /// <summary>
+        /// 严格版本号：仅接受 ^\d{1,5}(\.\d{1,5}){0,3}$。
+        /// 拒绝含 \, /, .. 或任意文本的字符串，防止远端版本被拼进本地文件路径造成穿越。
+        /// </summary>
+        internal static bool IsValidVersion(string v)
+        {
+            return !string.IsNullOrWhiteSpace(v) &&
+                   System.Text.RegularExpressions.Regex.IsMatch(v.Trim(), @"^\d{1,5}(\.\d{1,5}){0,3}$");
+        }
+
+        /// <summary>合法的 64 位小写十六进制 SHA256。</summary>
+        internal static bool IsValidSha256(string s)
+        {
+            return !string.IsNullOrWhiteSpace(s) &&
+                   System.Text.RegularExpressions.Regex.IsMatch(s.Trim(), @"^[0-9a-fA-F]{64}$");
+        }
+
         private static int[] SplitVersion(string v)
         {
-            if (string.IsNullOrWhiteSpace(v)) return new int[0];
-            var m = System.Text.RegularExpressions.Regex.Match(v.Trim(), @"(\d+(?:\.\d+)*)");
-            if (!m.Success) return new int[0];
-            var parts = m.Groups[1].Value.Split('.');
+            // 只解析严格格式的版本号，避免从任意文本中截取数字（例如路径穿越字符串）。
+            if (!IsValidVersion(v)) return new int[0];
+            var parts = v.Trim().Split('.');
             var result = new int[parts.Length];
-            for (var i = 0; i < parts.Length; i++)
-            {
-                int n;
-                result[i] = int.TryParse(parts[i], out n) ? n : 0;
-            }
+            for (var i = 0; i < parts.Length; i++) result[i] = int.Parse(parts[i]);
             return result;
         }
 
@@ -99,7 +111,15 @@ namespace PPTAddinSetup
             if (dict.TryGetValue("url", out tmp)) info.Url = CleanRemoteText(tmp as string);
             if (dict.TryGetValue("sha256", out tmp)) info.Sha256 = CleanRemoteText(tmp as string);
             if (dict.TryGetValue("notes", out tmp)) info.Notes = CleanRemoteText(tmp as string);
-            return string.IsNullOrEmpty(info.Version) ? null : info;
+
+            // 拒绝畸形清单：版本必须严格合法，下载地址必须 HTTPS。
+            // 这两项在下游会参与本地路径拼接与管理员权限下载，必须在此收紧。
+            if (!IsValidVersion(info.Version)) return null;
+            Uri parsed;
+            if (!Uri.TryCreate(info.Url, UriKind.Absolute, out parsed) ||
+                !string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                return null;
+            return info;
         }
 
         private static string CleanRemoteText(string s)
@@ -155,19 +175,26 @@ namespace PPTAddinSetup
         {
             if (info == null || string.IsNullOrEmpty(info.Url))
                 throw new InvalidOperationException("update manifest has no download url");
+            // 清单在解析时已校验版本与 URL；此处再次校验以防调用方直接构造 UpdateInfo。
+            if (!IsValidVersion(info.Version))
+                throw new InvalidOperationException("invalid version in update manifest");
+            if (!IsValidSha256(info.Sha256))
+                throw new InvalidOperationException("update manifest has no valid SHA256; refusing unverified package");
+
             var inactive = _slots.GetInactiveSlot();
             var pkgDir = Path.Combine(_installDir, "updates");
             Directory.CreateDirectory(pkgDir);
-            var zipName = "pkg-" + (info.Version ?? "latest") + ".zip";
-            var zipPath = Path.Combine(pkgDir, zipName);
+            // 文件名使用固定名，绝不拼接远端版本字符串（防止 "..\\" 造成路径穿越）。
+            var zipPath = Path.GetFullPath(Path.Combine(pkgDir, "update-package.zip"));
+            var pkgRoot = Path.GetFullPath(pkgDir) + Path.DirectorySeparatorChar;
+            if (!zipPath.StartsWith(pkgRoot, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("resolved package path escapes update directory");
 
             DownloadFile(info.Url, zipPath, progress);
-            if (!string.IsNullOrEmpty(info.Sha256))
-            {
-                var actual = ComputeSha256(zipPath);
-                if (!string.Equals(actual, info.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("SHA256 mismatch: expected " + info.Sha256 + ", got " + actual);
-            }
+            // 管理员权限下强制校验哈希：无效/不匹配的包一律拒绝落地执行。
+            var actual = ComputeSha256(zipPath);
+            if (!string.Equals(actual, info.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("SHA256 mismatch: expected " + info.Sha256 + ", got " + actual);
 
             // 解压到非激活槽
             var targetSlot = _slots.SlotPath(inactive);
@@ -208,6 +235,8 @@ namespace PPTAddinSetup
 
         private static void DownloadFile(string url, string dest, ProgressCallback progress)
         {
+            if (!ManagedDownloader.IsHttpsUrl(url))
+                throw new InvalidOperationException("update download requires an HTTPS URL");
             var temp = dest + ".partial";
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.Timeout = 30000;
@@ -251,8 +280,41 @@ namespace PPTAddinSetup
 
         private static void ExtractZip(string zipPath, string target, ProgressCallback progress)
         {
-            // 使用 shell 无关的托管解压（.NET 4.6.2 内置 System.IO.Compression.FileSystem）
-            System.IO.Compression.ZipFile.ExtractToDirectory(zipPath, target);
+            // 逐条解压并做 Zip Slip 防护：拒绝绝对路径、盘符、以及任何越出 target 的条目。
+            // .NET 4.6.2 的 ExtractToDirectory 在部分版本对 "../" 处理并不严格，必须显式校验。
+            var root = Path.GetFullPath(target);
+            var rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            using (var archive = System.IO.Compression.ZipFile.OpenRead(zipPath))
+            {
+                long totalUncompressed = 0;
+                const long MaxUncompressed = 512L * 1024 * 1024; // 解压炸弹上限 512MB
+                const int MaxEntries = 20000;
+                if (archive.Entries.Count > MaxEntries)
+                    throw new InvalidDataException("update package has too many entries");
+                foreach (var entry in archive.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.FullName)) continue;
+                    var name = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                    if (Path.IsPathRooted(name) || name.Contains(":")) 
+                        throw new InvalidDataException("unsafe entry in update package: " + entry.FullName);
+                    var dest = Path.GetFullPath(Path.Combine(root, name));
+                    if (!dest.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("unsafe entry path (zip slip): " + entry.FullName);
+                    totalUncompressed += entry.Length;
+                    if (totalUncompressed > MaxUncompressed)
+                        throw new InvalidDataException("update package exceeds size limit");
+                    if (string.IsNullOrEmpty(entry.Name)) // 目录项
+                    {
+                        Directory.CreateDirectory(dest);
+                        continue;
+                    }
+                    var dir = Path.GetDirectoryName(dest);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    using (var src = entry.Open())
+                    using (var fs = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None))
+                        src.CopyTo(fs);
+                }
+            }
             if (progress != null) progress(90, "extracted");
         }
 

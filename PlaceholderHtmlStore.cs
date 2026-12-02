@@ -1,4 +1,4 @@
-using Microsoft.Office.Interop.PowerPoint;
+﻿using Microsoft.Office.Interop.PowerPoint;
 using System;
 using System.IO;
 using System.IO.Compression;
@@ -32,6 +32,8 @@ namespace PowerPointAddIn
         private const int ChunkLength = 180;
         // 防止损坏的 Tag 导致构造巨大字符串。
         private const int MaxChunks = 2000;
+        // 解压炸弹防护：限制解压后 HTML 上限（8MB），超过即视为恶意内容拒绝加载。
+        private const int MaxDecompressedBytes = 8 * 1024 * 1024;
         private const string Base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
         public static bool HasHtml(Shape shape)
@@ -89,7 +91,10 @@ namespace PowerPointAddIn
                 {
                     string chunk = GetTag(shape, TagChunkPrefix + i.ToString("D4"));
                     if (string.IsNullOrEmpty(chunk)) return null;
-                    encoded.Append(chunk.Trim());
+                    chunk = chunk.Trim();
+                    // 单个分片不得超过约定的 180 字符，防止超长 Tag 放大解压炸弹输入。
+                    if (chunk.Length > ChunkLength) return null;
+                    encoded.Append(chunk);
                 }
 
                 byte[] compressed = Base32Decode(encoded.ToString());
@@ -97,7 +102,8 @@ namespace PowerPointAddIn
                 string html = Encoding.UTF8.GetString(utf8);
 
                 string expected = GetTag(shape, TagHash);
-                if (!string.IsNullOrEmpty(expected) &&
+                // 强制要求指纹存在且匹配：缺失指纹的占位符一律拒绝，防止篡改内容被加载。
+                if (string.IsNullOrEmpty(expected) ||
                     !string.Equals(expected, Fingerprint(html), StringComparison.OrdinalIgnoreCase))
                 {
                     ThisAddIn.WriteTrace("[占位符HTML] 校验失败，忽略损坏内容 Shape=" + shape.Name);
@@ -243,7 +249,17 @@ namespace PowerPointAddIn
             using (var gz = new GZipStream(input, CompressionMode.Decompress))
             using (var output = new MemoryStream())
             {
-                gz.CopyTo(output);
+                var buffer = new byte[81920];
+                int n;
+                long total = 0;
+                // 有界解压：边读边计数，超过上限立即抛异常，避免 GZip 炸弹耗尽内存。
+                while ((n = gz.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    total += n;
+                    if (total > MaxDecompressedBytes)
+                        throw new InvalidDataException("内置网页内容超过安全大小上限，已拒绝加载。");
+                    output.Write(buffer, 0, n);
+                }
                 return output.ToArray();
             }
         }

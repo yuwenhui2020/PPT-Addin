@@ -842,6 +842,13 @@ namespace PowerPointAddIn
                 }
                 catch { }
 
+                // 脱敏：控制台 URL 里的访问码不写入日志，避免凭据通过诊断日志泄露。
+                if (!string.IsNullOrEmpty(message))
+                {
+                    message = System.Text.RegularExpressions.Regex.Replace(
+                        message, @"([?&]code=)[^&\s""')]+", "$1***",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                }
                 lock (_logLock)
                 {
                     File.AppendAllText(LogFilePath,

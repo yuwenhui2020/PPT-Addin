@@ -291,7 +291,11 @@ namespace PPTAddinSetup
                 }
                 else
                 {
-                    // 系统版：下载 Evergreen 引导程序 → 静默安装
+                    // 系统版：下载 Evergreen 引导程序 → 静默安装。
+                    // 下载物会以管理员权限静默执行，故强制只从微软官方域名获取。
+                    if (!IsTrustedBootstrapperUrl(url))
+                        throw new InvalidOperationException(L10n.T("WebView2 引导程序地址不受信任，只允许微软官方域名。",
+                                                                   "Untrusted WebView2 bootstrapper URL; only Microsoft domains are allowed."));
                     var runtimeDir = Path.Combine(_sourceDir, "runtime");
                     if (!Directory.Exists(runtimeDir)) Directory.CreateDirectory(runtimeDir);
                     var exe = Path.Combine(runtimeDir, "MicrosoftEdgeWebview2Setup.exe");
@@ -326,6 +330,20 @@ namespace PPTAddinSetup
                 LogLine(L10n.T("WebView2 安装失败：", "WebView2 install failed: ") + ex.Message);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// 引导程序会被静默执行，只允许来自微软官方域名（go.microsoft.com / download.microsoft.com 等）
+        /// 的 HTTPS 地址，防止用户被诱导粘贴恶意 EXE 链接后以管理员权限执行。
+        /// </summary>
+        internal static bool IsTrustedBootstrapperUrl(string url)
+        {
+            if (!ManagedDownloader.IsHttpsUrl(url)) return false;
+            Uri uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) return false;
+            var host = uri.Host.ToLowerInvariant();
+            return host == "go.microsoft.com" || host == "download.microsoft.com" ||
+                   host == "aka.ms" || host.EndsWith(".microsoft.com");
         }
 
         private static void GrantFixedRuntimeAcl(string dir)

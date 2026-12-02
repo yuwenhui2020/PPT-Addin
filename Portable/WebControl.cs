@@ -153,8 +153,24 @@ namespace PPTAddinPortable
             return (value % 1000000U).ToString("D6");
         }
 
+        // 暴力破解防护：访问码只有 6 位数字，连续失败达到阈值后临时锁定。
+        private static int _authFailures = 0;
+        private static DateTime _lockUntil = DateTime.MinValue;
+        private const int MaxAuthFailures = 8;
+        private static readonly TimeSpan AuthLockDuration = TimeSpan.FromMinutes(1);
+        private static readonly object _authLock = new object();
+
+        private static bool FixedTimeEquals(string a, string b)
+        {
+            if (a == null || b == null) return false;
+            if (a.Length != b.Length) return false;
+            int diff = 0;
+            for (int i = 0; i < a.Length; i++) diff |= a[i] ^ b[i];
+            return diff == 0;
+        }
+
         /// <summary>
-        /// 校验请求中携带的访问码是否正确。缺失或不匹配均视为未授权。
+        /// 校验访问码，连续失败触发临时锁定，防止对 6 位码的在线暴力枚举。
         /// </summary>
         private static bool IsAuthorized(HttpListenerRequest request)
         {
@@ -162,12 +178,30 @@ namespace PPTAddinPortable
             if (string.IsNullOrEmpty(expected))
                 return false;
 
+            lock (_authLock)
+            {
+                if (DateTime.UtcNow < _lockUntil) return false;
+            }
+
             string provided = request.QueryString["code"];
             if (string.IsNullOrEmpty(provided))
                 provided = request.Headers["X-Access-Code"];
 
-            return !string.IsNullOrEmpty(provided) &&
-                   string.Equals(provided, expected, StringComparison.Ordinal);
+            bool ok = !string.IsNullOrEmpty(provided) && FixedTimeEquals(provided, expected);
+            lock (_authLock)
+            {
+                if (ok) _authFailures = 0;
+                else
+                {
+                    _authFailures++;
+                    if (_authFailures >= MaxAuthFailures)
+                    {
+                        _lockUntil = DateTime.UtcNow.Add(AuthLockDuration);
+                        _authFailures = 0;
+                    }
+                }
+            }
+            return ok;
         }
 
         public static void ToggleWebConsole()
@@ -224,6 +258,7 @@ namespace PPTAddinPortable
 
                 // 每次启动重新生成随机访问码，防止上一次会话的访问码被复用
                 AccessCode = GenerateAccessCode();
+                lock (_authLock) { _authFailures = 0; _lockUntil = DateTime.MinValue; }
 
                 _httpListener = new HttpListener();
                 _httpListener.Prefixes.Add($"http://+:{_serverPort}/");
@@ -645,7 +680,11 @@ namespace PPTAddinPortable
 
             try
             {
-                using (var reader = new StreamReader(request.InputStream, request.ContentEncoding))
+                const long MaxBodyBytes = 64 * 1024;
+                if (request.ContentLength64 > MaxBodyBytes)
+                    throw new InvalidDataException("请求体过大");
+                using (var limited = new LimitedStream(request.InputStream, MaxBodyBytes))
+                using (var reader = new StreamReader(limited, request.ContentEncoding))
                 {
                     var json = reader.ReadToEnd();
                     var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
@@ -992,6 +1031,18 @@ namespace PPTAddinPortable
                 {
                     await HandleTextInputWebSocket(webSocket);
                 }
+                else
+                {
+                    // 非业务端口（如控制台端口）不接受 WebSocket：立即关闭并释放，
+                    // 否则每个握手都会遗留一个永不释放的 WebSocket，造成资源耗尽。
+                    try
+                    {
+                        if (webSocket.State == WebSocketState.Open)
+                            await webSocket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "unsupported port", CancellationToken.None);
+                    }
+                    catch { }
+                    webSocket.Dispose();
+                }
             }
             catch (Exception ex)
             {
@@ -1010,12 +1061,20 @@ namespace PPTAddinPortable
                     if (result.MessageType == WebSocketMessageType.Text)
                     {
                         var message = System.Text.Encoding.UTF8.GetString(buffer, 0, result.Count);
-                        var data = Newtonsoft.Json.JsonConvert.DeserializeObject<dynamic>(message);
-
-                        if (data.action == "textInput")
+                        try
                         {
-                            string text = data.text;
-                            await SendTextToActiveWindow(text);
+                            var data = Newtonsoft.Json.JsonConvert.DeserializeObject<dynamic>(message);
+                            if (data != null && string.Equals((string)data.action, "textInput", StringComparison.Ordinal))
+                            {
+                                string text = data.text;
+                                if (!string.IsNullOrEmpty(text))
+                                    await SendTextToActiveWindow(text);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            // 单条畸形消息不应终止整条文本输入通道，否则持有访问码者可反复断连造成 DoS。
+                            Debug.WriteLine($"文本输入消息格式错误，已忽略: {ex.Message}");
                         }
                     }
                 }
@@ -1049,10 +1108,17 @@ namespace PPTAddinPortable
                             var data = Newtonsoft.Json.JsonConvert.DeserializeObject<dynamic>(message);
 
                             // 处理点击事件
-                            if (data.action == "click")
+                            if (data != null && string.Equals((string)data.action, "click", StringComparison.Ordinal))
                             {
-                                int x = data.x;
-                                int y = data.y;
+                                int x = Convert.ToInt32(data.x);
+                                int y = Convert.ToInt32(data.y);
+                                // 拒绝越界坐标，防止把 OS 级鼠标移动到屏幕外的任意位置触发误操作。
+                                int vx = System.Windows.Forms.SystemInformation.VirtualScreen.Left;
+                                int vy = System.Windows.Forms.SystemInformation.VirtualScreen.Top;
+                                int vr = System.Windows.Forms.SystemInformation.VirtualScreen.Right;
+                                int vb = System.Windows.Forms.SystemInformation.VirtualScreen.Bottom;
+                                if (x < vx || x >= vr || y < vy || y >= vb)
+                                    continue;
 
                                 // 鼠标/前台窗口操作必须回到 STA 主线程执行。
                                 // 原实现在线程池里调用 Application.DoEvents()，行为未定义且可重入，
@@ -1305,6 +1371,35 @@ namespace PPTAddinPortable
         private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
         private const uint MOUSEEVENTF_LEFTUP = 0x0004;
 
+
+
+        /// <summary>限制读取字节数的流包装，防止 chunked 超大请求体耗尽内存。</summary>
+        private sealed class LimitedStream : Stream
+        {
+            private readonly Stream _inner;
+            private readonly long _limit;
+            private long _read;
+            public LimitedStream(Stream inner, long limit) { _inner = inner; _limit = limit; }
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                long remaining = _limit - _read;
+                if (remaining <= 0) throw new IOException("请求体超过大小上限");
+                if (count > remaining) count = (int)remaining;
+                int n = _inner.Read(buffer, offset, count);
+                _read += n;
+                return n;
+            }
+            public override bool CanRead { get { return _inner.CanRead; } }
+            public override bool CanSeek { get { return false; } }
+            public override bool CanWrite { get { return false; } }
+            public override long Length { get { throw new NotSupportedException(); } }
+            public override long Position { get { throw new NotSupportedException(); } set { throw new NotSupportedException(); } }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) { throw new NotSupportedException(); }
+            public override void SetLength(long value) { throw new NotSupportedException(); }
+            public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
+            protected override void Dispose(bool disposing) { if (disposing) _inner.Dispose(); base.Dispose(disposing); }
+        }
 
     }
 }
