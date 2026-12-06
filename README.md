@@ -9,6 +9,7 @@
 ---
 
 ## 使用说明书
+
 ### 交流反馈QQ群：1136905082
 
 ### 1 这是什么，为什么做它
@@ -44,7 +45,7 @@
 - [WebView2 离线安装包](https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/038e5be3-91a2-4c14-b2eb-2fac728c8c2c/MicrosoftEdgeWebView2RuntimeInstallerX86.exe)
 - [WebView2 在线安装包](https://go.microsoft.com/fwlink/p/?LinkId=2124703)
 
-这里有个坑。Win7、Win8、Win8.1 上的 WebView2 最高只支持 109.0.1518.78，自动更新版会升到 110 以上，插件就白屏了。老系统要走固定版，第 8 章会讲怎么弄。
+这里有个坑。Win7、Win8、Win8.1 上的 WebView2 最高只支持 109.0.1518.78
 
 ### 3 装上它
 
@@ -174,7 +175,7 @@
 任务窗格里点"WebView2 设置（系统/自定义，查看放映结果）"，打开设置窗口。
 
 - **使用系统 WebView2（Evergreen）**。默认选项，跟着系统自动更新。
-- **win7** 请下载109版本的[webview2](https://www.catalog.update.microsoft.com/Search.aspx?q=edge-109%20webview2%20x64),选**	适用于基于版本（内部版本 109.0.1518.140）的 x64Microsoft Edge-WebView2 Runtime 版本 109 Update**
+- **win7** 请下载109版本的webview2,选[适用于基于版本（内部版本 109.0.1518.140）的 x64Microsoft Edge-WebView2 Runtime 版本 109 Update](https://www.catalog.update.microsoft.com/Search.aspx?q=edge-109%20webview2%20x64)
 - **win10以上用户** 请下载普通的webview2(例如[适用于基于版本（内部版本 131.0.2903.146）的 x64Microsoft Edge-WebView2 Runtime 版本 131 Update](https://www.catalog.update.microsoft.com/Search.aspx?q=edge-131%20webview2%20x64)
 - **使用用户自定义 WebView2（固定版目录）**。自己指定一个固定版目录。可以手工浏览，也可以点"自动查找已部署的固定版运行时"，它会在程序目录、安装目录和 LocalAppData 下面找。(也可以在上方这两个地方下载链接文件然后解压充当便携版webview2!
 
